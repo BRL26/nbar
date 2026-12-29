@@ -44,19 +44,25 @@ Phone access is Tailscale-only; never use the LAN IP.
 - `nbar_show_media`, `nbar_show_live`, `nbar_hide_native_live`, `nbar_hide_native_lock_live`, `nbar_live_actions` (default on)
 - `nbar_lockbar_clock`, `nbar_lockbar_wave` (default off)
 - `nbar_gap_dp` default **-4**, `nbar_cutout_margin_dp` default **-12**
+- `nbar_nowbar_lyrics` default `1` (synced lyrics in the expanded Now Bar media card; passed to OneFluid as `nblyr`)
+- `nbar_excluded_packages` default empty (comma/space/newline-separated package names hidden from Now Bar and Lockbar)
 - `nbar_idle_enabled` default `0`, `nbar_idle_text` default empty (text or emoji shown only when no active Now Bar cards exist)
 - Styling keys for look/tone/color/milk/round are applied through `wa.j` at Now Bar startup.
 
 ## Hooks and behavior (12/28/26)
 
-- Now Bar: `gx` collapsed view embedded in `notification_icon_area` via `FluidNowBarSlot`; expanded stays an independent `FluidNowBar` window moved by `FluidNowBarWindowProxy`. Pre-draw listener anchors to the measured clock/notification area and clamps width for multiple items. `nnbcard=1` forced.
-- Lockbar: Compose Root element hook wraps `LockscreenElementFactoryImpl` and emits an `AndroidView` (`LockbarComposeHost`) containing `oj`; clock/wave suppressed as before.
+- Now Bar: `gx` collapsed view embedded in `notification_icon_area` via `FluidNowBarSlot`; expanded stays an independent `FluidNowBar` window moved by `FluidNowBarWindowProxy`. Pre-draw listener anchors to the measured clock/notification area and clamps width for multiple items. `nnbcard=1` forced. Silent (LOW/MIN importance) notifications are filtered out except calls and progress notifications; call notifications are included; `nbar_excluded_packages` filters items and live chips from both Now Bar and Lockbar.
+- Lockbar: Compose Root element hook wraps `LockscreenElementFactoryImpl` and emits an `AndroidView` (`LockbarComposeHost`) containing `oj`; clock/wave suppressed as before. The host owns bar touches to keep the lockscreen from intercepting Lockbar swipes.
 - Render hooks (`oj` / `gx`):
-  - `oj.m0`: Lockbar collapsed media pill draws artist on the second line and suppresses transport buttons/ripples (`fk.q` depth guard).
+  - `oj.m0`: Lockbar collapsed media pill draws artist on the second line and suppresses transport buttons/ripples (`fk.q` depth guard); tapping the collapsed pill opens the compact media card (`openLockbarMediaCard`) instead of the fullscreen player.
+  - `oj.G`: expanded content shifted up 12 dp (`E2` adjustment while `F2` is active).
   - `oj.i1` and `gx.E1`: shared marquee engine. Pre-scroll delay `2800 ms`, hold `1800 ms`, return `750 ms`.
-  - `gx.Z0` / `gx.P`: idle bar width and centered text/emoji drawing (marquee if wider than the pill). Idle item is `nbar-idle`, injected only when the active Now Bar list is empty and filtered out of the Lockbar list.
-  - `gx.d(RemoteViews)`: expanded title marquee selected.
-  - `oj.p1`: skip AOD-to-Lockbar pop transition; Lockbar overlay visibility keeps the host visible while screen is non-interactive.
+  - `gx.Z0` / `gx.P`: idle bar width and centered text/emoji drawing (marquee if wider than the pill). Idle item is `nbar-idle`, injected only when the active Now Bar list is empty and filtered out of the Lockbar list. `gx.P` also suppresses `ex.b` activity/equalizer bars and overrides overflowing collapsed titles with edge fades matching the visible text (full-layer DST_IN mask; left fade kept while scrolled, right fade removed at the end).
+  - `gx.d(RemoteViews)`: expanded title marquee selected. Expanded media progress bar supports tap play/pause and drag scrubbing through `MediaController`.
+  - `oj.p1`: steady wake reset (skips AOD-to-Lockbar morph/pop, clears translations and `s2=-1`).
+  - `oj.Y`: no-op, so screen-off/AOD cannot park the Lockbar.
+  - `oj.j1`: non-interactive `j1(false)` coerced to `j1(true)` while the host is the embedded Lockbar, keeping OneFluid's tick active.
+  - AOD drive: pre-draw listener + 100 ms poll reset `s2=-1`; while non-interactive `driveLockbarAod` forces `f4/h4/i4/o4=false`, `S3=1` and invokes `oj.j1(true)` every 500 ms; overlay visibility is never hidden while non-interactive. Result: Lockbar stays visible and steady on AOD and wake without the appear fade/scale bounce.
 - Lockbar expanded media title paint swapped to semibold 16 dp; subtitle/time regular 11 dp.
 
 ## Repository

@@ -48,6 +48,7 @@ public final class SettingsActivity extends Activity {
 
         bindSwitch(R.id.sw_nowbar, NbarSettings.KEY_NOWBAR_ENABLED, NbarSettings.DEF_NOWBAR_ENABLED != 0);
         bindSwitch(R.id.sw_media, NbarSettings.KEY_SHOW_MEDIA, NbarSettings.DEF_SHOW_MEDIA != 0);
+        bindSwitch(R.id.sw_lyrics, NbarSettings.KEY_NOWBAR_LYRICS, NbarSettings.DEF_NOWBAR_LYRICS != 0);
         bindSwitch(R.id.sw_live, NbarSettings.KEY_SHOW_LIVE, NbarSettings.DEF_SHOW_LIVE != 0);
         bindSwitch(R.id.sw_live_actions, NbarSettings.KEY_LIVE_ACTIONS, NbarSettings.DEF_LIVE_ACTIONS != 0);
         bindSwitch(R.id.sw_hide_native, NbarSettings.KEY_HIDE_NATIVE_LIVE, NbarSettings.DEF_HIDE_NATIVE_LIVE != 0);
@@ -58,6 +59,7 @@ public final class SettingsActivity extends Activity {
         bindSwitch(R.id.sw_lockbar_wave, NbarSettings.KEY_LOCKBAR_WAVE, NbarSettings.DEF_LOCKBAR_WAVE != 0);
         bindSwitch(R.id.sw_idle_enabled, NbarSettings.KEY_IDLE_ENABLED, NbarSettings.DEF_IDLE_ENABLED != 0);
         bindIdleTextRow();
+        bindExcludedAppsRow();
 
         bindSeek(R.id.sb_gap, R.id.tv_gap, NbarSettings.KEY_GAP_DP,
                 NbarSettings.DEF_GAP_DP, -24, 24, "Clock gap: %s dp");
@@ -645,6 +647,44 @@ public final class SettingsActivity extends Activity {
                     .setPositiveButton("Save", (dialog, which) -> {
                         String value = input.getText() == null ? "" : input.getText().toString().trim();
                         if (!NbarSettings.putString(this, NbarSettings.KEY_IDLE_TEXT, value)) {
+                            Toast.makeText(this, "Could not write setting (grant WRITE_SECURE_SETTINGS)",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                        refresh.run();
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        });
+    }
+
+    private void bindExcludedAppsRow() {
+        final TextView summary = findViewById(R.id.tv_excluded_apps);
+        View row = findViewById(R.id.row_excluded_apps);
+        if (row == null || summary == null) return;
+        final Runnable refresh = () -> {
+            String raw = NbarSettings.excludedPackagesRaw(this);
+            summary.setText(raw == null || raw.trim().isEmpty()
+                    ? "Tap to list apps that should never appear in the Now Bar or Lockbar"
+                    : "Excluded: " + raw);
+        };
+        refresh.run();
+        row.setOnClickListener(v -> {
+            final EditText input = new EditText(this);
+            input.setSingleLine(false);
+            input.setMinLines(3);
+            input.setGravity(Gravity.TOP | Gravity.START);
+            input.setText(NbarSettings.excludedPackagesRaw(this));
+            input.setHint("Package names, e.g. com.example.app, com.other.app");
+            int pad = dp(20);
+            input.setPadding(pad, input.getPaddingTop(), pad, input.getPaddingBottom());
+            new AlertDialog.Builder(this)
+                    .setTitle("Excluded apps")
+                    .setMessage("Enter package names separated by commas, spaces or new lines. Excluded apps are hidden from the Now Bar and Lockbar.")
+                    .setView(input)
+                    .setPositiveButton("Save", (dialog, which) -> {
+                        String value = input.getText() == null ? "" : input.getText().toString();
+                        value = NbarSettings.normalizePackageList(value);
+                        if (!NbarSettings.putString(this, NbarSettings.KEY_EXCLUDED_PACKAGES, value)) {
                             Toast.makeText(this, "Could not write setting (grant WRITE_SECURE_SETTINGS)",
                                     Toast.LENGTH_LONG).show();
                         }

@@ -4,11 +4,15 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.provider.Settings;
 
+import java.util.LinkedHashSet;
+import java.util.Set;
+
 /** Bridge-owned settings stored in Settings.Global under nbar_* keys. */
 public final class NbarSettings {
     public static final String KEY_NOWBAR_ENABLED = "nbar_nowbar_enabled";
     public static final String KEY_LOCKBAR_ENABLED = "nbar_lockbar_enabled";
     public static final String KEY_SHOW_MEDIA = "nbar_show_media";
+    public static final String KEY_NOWBAR_LYRICS = "nbar_nowbar_lyrics";
     public static final String KEY_SHOW_LIVE = "nbar_show_live";
     public static final String KEY_HIDE_NATIVE_LIVE = "nbar_hide_native_live";
     public static final String KEY_HIDE_NATIVE_LOCK_LIVE = "nbar_hide_native_lock_live";
@@ -19,10 +23,12 @@ public final class NbarSettings {
     public static final String KEY_CUTOUT_MARGIN_DP = "nbar_cutout_margin_dp";
     public static final String KEY_IDLE_ENABLED = "nbar_idle_enabled";
     public static final String KEY_IDLE_TEXT = "nbar_idle_text";
+    public static final String KEY_EXCLUDED_PACKAGES = "nbar_excluded_packages";
 
     public static final int DEF_NOWBAR_ENABLED = 1;
     public static final int DEF_LOCKBAR_ENABLED = 1;
     public static final int DEF_SHOW_MEDIA = 1;
+    public static final int DEF_NOWBAR_LYRICS = 1;
     public static final int DEF_SHOW_LIVE = 1;
     public static final int DEF_HIDE_NATIVE_LIVE = 1;
     public static final int DEF_HIDE_NATIVE_LOCK_LIVE = 1;
@@ -33,6 +39,7 @@ public final class NbarSettings {
     public static final int DEF_CUTOUT_MARGIN_DP = -12;
     public static final int DEF_IDLE_ENABLED = 0;
     public static final String DEF_IDLE_TEXT = "";
+    public static final String DEF_EXCLUDED_PACKAGES = "";
 
     // Ported OneFluid Now Bar style keys (stored as nbar_wa_<wa-key>).
     public static final String WA_PREFIX = "nbar_wa_";
@@ -79,6 +86,10 @@ public final class NbarSettings {
         return getBool(ctx, KEY_SHOW_MEDIA, DEF_SHOW_MEDIA != 0);
     }
 
+    public static boolean nowBarLyrics(Context ctx) {
+        return getBool(ctx, KEY_NOWBAR_LYRICS, DEF_NOWBAR_LYRICS != 0);
+    }
+
     public static boolean showLive(Context ctx) {
         return getBool(ctx, KEY_SHOW_LIVE, DEF_SHOW_LIVE != 0);
     }
@@ -123,6 +134,42 @@ public final class NbarSettings {
         } catch (Throwable t) {
             return DEF_IDLE_TEXT;
         }
+    }
+
+    public static String excludedPackagesRaw(Context ctx) {
+        if (ctx == null) return DEF_EXCLUDED_PACKAGES;
+        try {
+            String v = Settings.Global.getString(ctx.getContentResolver(), KEY_EXCLUDED_PACKAGES);
+            return v == null ? DEF_EXCLUDED_PACKAGES : v;
+        } catch (Throwable t) {
+            return DEF_EXCLUDED_PACKAGES;
+        }
+    }
+
+    public static Set<String> excludedPackages(Context ctx) {
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        String raw = excludedPackagesRaw(ctx);
+        if (raw.isEmpty()) return out;
+        for (String part : raw.split("[\\s,;]+")) {
+            String pkg = part.trim();
+            if (!pkg.isEmpty()) out.add(pkg);
+        }
+        return out;
+    }
+
+    public static String normalizePackageList(String raw) {
+        if (raw == null) return "";
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        for (String part : raw.split("[\\s,;]+")) {
+            String pkg = part.trim();
+            if (!pkg.isEmpty()) out.add(pkg);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String pkg : out) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(pkg);
+        }
+        return sb.toString();
     }
 
     public static boolean putString(Context ctx, String key, String value) {
@@ -189,6 +236,7 @@ public final class NbarSettings {
         ok &= putInt(ctx, KEY_NOWBAR_ENABLED, DEF_NOWBAR_ENABLED);
         ok &= putInt(ctx, KEY_LOCKBAR_ENABLED, DEF_LOCKBAR_ENABLED);
         ok &= putInt(ctx, KEY_SHOW_MEDIA, DEF_SHOW_MEDIA);
+        ok &= putInt(ctx, KEY_NOWBAR_LYRICS, DEF_NOWBAR_LYRICS);
         ok &= putInt(ctx, KEY_SHOW_LIVE, DEF_SHOW_LIVE);
         ok &= putInt(ctx, KEY_HIDE_NATIVE_LIVE, DEF_HIDE_NATIVE_LIVE);
         ok &= putInt(ctx, KEY_HIDE_NATIVE_LOCK_LIVE, DEF_HIDE_NATIVE_LOCK_LIVE);
@@ -199,6 +247,7 @@ public final class NbarSettings {
         ok &= putInt(ctx, KEY_CUTOUT_MARGIN_DP, DEF_CUTOUT_MARGIN_DP);
         ok &= putInt(ctx, KEY_IDLE_ENABLED, DEF_IDLE_ENABLED);
         ok &= putString(ctx, KEY_IDLE_TEXT, DEF_IDLE_TEXT);
+        ok &= putString(ctx, KEY_EXCLUDED_PACKAGES, DEF_EXCLUDED_PACKAGES);
         for (int i = 0; i < WA_STYLE_KEYS.length; i++) {
             ok &= putWaStyle(ctx, WA_STYLE_KEYS[i], WA_STYLE_DEFS[i]);
         }

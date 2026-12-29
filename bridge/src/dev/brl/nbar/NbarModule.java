@@ -2,6 +2,7 @@ package dev.brl.nbar;
 
 import android.app.Application;
 import android.app.Notification;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -14,6 +15,8 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.Rect;
@@ -22,6 +25,8 @@ import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.hardware.display.DisplayManager;
+import android.media.MediaMetadata;
+import android.media.session.PlaybackState;
 import android.media.session.MediaController;
 import android.os.Bundle;
 import android.os.Handler;
@@ -29,6 +34,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.service.notification.NotificationListenerService;
 import android.text.TextPaint;
 import android.text.format.DateUtils;
 import android.service.notification.StatusBarNotification;
@@ -109,6 +115,7 @@ public final class NbarModule extends XposedModule {
     private static volatile int bridgeNotifHookCount;
     private static volatile String bridgeNotifHookState = "not installed";
     private static final Map<String, StatusBarNotification> bridgeNotifications = new LinkedHashMap<>();
+    private static final Map<String, Integer> bridgeNotificationImportance = new ConcurrentHashMap<>();
     private static volatile String bridgeNowBarSignature = "";
     private static volatile List<Object> liveChipSnapshot = Collections.emptyList();
     private static final Object liveChipLock = new Object();
@@ -500,9 +507,25 @@ public final class NbarModule extends XposedModule {
     private static volatile Field fluidbarGxQ1Field;
     private static volatile Field fluidbarGxP0Field;
     private static volatile Field fluidbarGxO1Field;
+    private static volatile Field fluidbarGxX1Field;
+    private static volatile Field fluidbarGxW1Field;
+    private static volatile Field fluidbarCxOField;
+    private static volatile Field fluidbarCxCField;
+    private static volatile Field fluidbarCxFField;
+    private static final Object FLUIDBAR_PROGRESS_LOCK = new Object();
     private static volatile Class<?> fluidbarExClass;
     private static volatile Field fluidbarExFField;
     private static volatile Field fluidbarExGField;
+    private static volatile Field fluidbarExIField;
+    private static volatile Field fluidbarGxH1Field;
+    private static volatile Field fluidbarGxO0Field;
+    private static volatile Field fluidbarGxN3Field;
+    private static volatile Field fluidbarGxZAnimField;
+    private static volatile Field fluidbarGxO3Field;
+    private static volatile Field fluidbarJkAField;
+    private static volatile Method fluidbarGxM1Method;
+    private static volatile Method fluidbarGxV0Method;
+    private static volatile Method fluidbarGxVMethod;
     private static volatile Method fluidbarGxU0Method;
     private static volatile Method fluidbarGxHMethod;
     private static volatile Method fluidbarGxT0Method;
@@ -546,6 +569,9 @@ public final class NbarModule extends XposedModule {
         }
     };
     private static volatile Method lockbarI1Method;
+    private static volatile Method lockbarJ1Method;
+    private static volatile long lockbarAodTickLast;
+    private static volatile long lockbarAodLogLast;
     private static volatile Method fluidbarUwKMethod;
     private static volatile Field fluidbarGxSField;
     private static volatile Method fluidbarJkCMethod;
@@ -1790,6 +1816,103 @@ public final class NbarModule extends XposedModule {
         }
     }
 
+    private static boolean ensureFluidbarProgressFields() {
+        synchronized (FLUIDBAR_PROGRESS_LOCK) {
+            if (fluidbarGxX1Field != null && fluidbarGxW1Field != null
+                    && fluidbarGxHField != null && fluidbarGxO1Field != null
+                    && fluidbarCxOField != null && fluidbarCxCField != null
+                    && fluidbarCxFField != null) {
+                return true;
+            }
+            try {
+                Class<?> gxClass = fluidbarGxClass;
+                if (gxClass == null) gxClass = Class.forName("gx");
+                Field f = gxClass.getDeclaredField("x1");
+                f.setAccessible(true);
+                fluidbarGxX1Field = f;
+                f = gxClass.getDeclaredField("w1");
+                f.setAccessible(true);
+                fluidbarGxW1Field = f;
+                f = gxClass.getDeclaredField("h");
+                f.setAccessible(true);
+                fluidbarGxHField = f;
+                f = gxClass.getDeclaredField("o1");
+                f.setAccessible(true);
+                fluidbarGxO1Field = f;
+                Class<?> cxClass = Class.forName("cx", false, gxClass.getClassLoader());
+                f = cxClass.getDeclaredField("o");
+                f.setAccessible(true);
+                fluidbarCxOField = f;
+                f = cxClass.getDeclaredField("c");
+                f.setAccessible(true);
+                fluidbarCxCField = f;
+                f = cxClass.getDeclaredField("f");
+                f.setAccessible(true);
+                fluidbarCxFField = f;
+                return true;
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+    }
+
+    /** Returns the active media controller if the touch is on gx's progress bar. */
+    private static MediaController fluidbarProgressControllerAt(View gx, float x, float y) {
+        if (gx == null || !ensureFluidbarProgressFields()) return null;
+        try {
+            Object cx = fluidbarGxO1Field.get(gx);
+            if (cx == null) return null;
+            Object media = fluidbarCxCField.get(cx);
+            if (!(media instanceof Boolean) || !((Boolean) media)) return null;
+            if (fluidbarCxFField.get(cx) != null) return null;
+            Object controller = fluidbarCxOField.get(cx);
+            if (!(controller instanceof MediaController)) return null;
+            RectF card = (RectF) fluidbarGxX1Field.get(gx);
+            RectF base = (RectF) fluidbarGxW1Field.get(gx);
+            if (card == null || base == null || card.width() <= 0f) return null;
+            float density = fluidbarGxHField.getFloat(gx);
+            float lx = x - gx.getLeft() - card.left;
+            float ly = y - gx.getTop() - card.top;
+            float start = 87f * density;
+            float end = base.width() - 170f * density;
+            if (end <= start + 1f) return null;
+            float barY = 68f * density;
+            if (Math.abs(ly - barY) > 14f * density) return null;
+            if (lx < start - 8f * density || lx > end + 8f * density) return null;
+            return (MediaController) controller;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static boolean fluidbarSeekProgress(View gx, MediaController controller, float x) {
+        if (gx == null || controller == null || !ensureFluidbarProgressFields()) return false;
+        try {
+            MediaMetadata metadata = controller.getMetadata();
+            long duration = metadata == null
+                    ? 0L : metadata.getLong(MediaMetadata.METADATA_KEY_DURATION);
+            PlaybackState state = controller.getPlaybackState();
+            if (duration <= 0L || state == null
+                    || (state.getActions() & PlaybackState.ACTION_SEEK_TO) == 0) {
+                return false;
+            }
+            RectF card = (RectF) fluidbarGxX1Field.get(gx);
+            RectF base = (RectF) fluidbarGxW1Field.get(gx);
+            if (card == null || base == null) return false;
+            float density = fluidbarGxHField.getFloat(gx);
+            float start = 87f * density;
+            float end = base.width() - 170f * density;
+            if (end <= start + 1f) return false;
+            float lx = x - gx.getLeft() - card.left;
+            float fraction = Math.max(0f, Math.min(1f, (lx - start) / (end - start)));
+            controller.getTransportControls().seekTo((long) (duration * fraction));
+            gx.postInvalidateOnAnimation();
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /**
      * Status bar slot that only forwards touches inside the collapsed Now Bar
      * capsule (gx.w0) so the rest of the status bar keeps its own gestures.
@@ -1809,6 +1932,12 @@ public final class NbarModule extends XposedModule {
         private boolean tracking;
         private boolean consuming;
         private int mode;
+        private boolean progressTracking;
+        private boolean progressMoved;
+        private float progressDownX;
+        private float progressDownY;
+        private MediaController progressController;
+        private long lastProgressSeek;
 
         public FluidNowBarGestureHost(Context context, FluidBarSwipeListener listener) {
             super(context);
@@ -1822,12 +1951,68 @@ public final class NbarModule extends XposedModule {
         public boolean dispatchTouchEvent(MotionEvent ev) {
             int action = ev.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
+                progressTracking = false;
+                progressMoved = false;
+                progressController = null;
+                lastProgressSeek = 0L;
+                View gx = fluidbarGxView;
+                if (gx != null) {
+                    MediaController mc = fluidbarProgressControllerAt(
+                            gx, ev.getX(), ev.getY());
+                    if (mc != null) {
+                        progressTracking = true;
+                        progressController = mc;
+                        progressDownX = ev.getX();
+                        progressDownY = ev.getY();
+                        tracking = false;
+                        consuming = false;
+                        mode = 0;
+                        return true;
+                    }
+                }
                 tracking = true;
                 consuming = false;
                 mode = 0;
                 downRawX = ev.getRawX();
                 downRawY = ev.getRawY();
-            } else if (!tracking) {
+            }
+            if (progressTracking) {
+                View gx = fluidbarGxView;
+                if (action == MotionEvent.ACTION_MOVE) {
+                    float dx = ev.getX() - progressDownX;
+                    float dy = ev.getY() - progressDownY;
+                    if (!progressMoved && Math.hypot(dx, dy) > touchSlop * 0.25f) {
+                        progressMoved = true;
+                    }
+                    if (progressMoved && gx != null && progressController != null) {
+                        long now = SystemClock.uptimeMillis();
+                        if (now - lastProgressSeek >= 60L) {
+                            if (fluidbarSeekProgress(gx, progressController, ev.getX())) {
+                                lastProgressSeek = now;
+                            }
+                        }
+                    }
+                    return true;
+                }
+                if (action == MotionEvent.ACTION_UP) {
+                    if (gx != null && progressController != null) {
+                        fluidbarSeekProgress(gx, progressController, ev.getX());
+                    }
+                    performHapticFeedback(4);
+                    progressTracking = false;
+                    progressMoved = false;
+                    progressController = null;
+                    return true;
+                }
+                if (action == MotionEvent.ACTION_CANCEL) {
+                    progressTracking = false;
+                    progressMoved = false;
+                    progressController = null;
+                    return true;
+                }
+                return true;
+            }
+            if (!tracking) {
                 return super.dispatchTouchEvent(ev);
             }
             if (tracking) {
@@ -2494,6 +2679,7 @@ public final class NbarModule extends XposedModule {
      */
     public static final class LockbarComposeHost extends FrameLayout {
         boolean setupQueued;
+        boolean lockbarTouchOwned;
         float lockbarDownX;
         float lockbarDownY;
 
@@ -2520,6 +2706,7 @@ public final class NbarModule extends XposedModule {
                 // consumes the bar touch, keep ancestors (lockscreen shade /
                 // unlock gesture handling) from intercepting the swipe.
                 boolean handled = super.dispatchTouchEvent(ev);
+                lockbarTouchOwned = handled;
                 if (handled) {
                     ViewParent p = getParent();
                     if (p != null) p.requestDisallowInterceptTouchEvent(true);
@@ -2527,6 +2714,10 @@ public final class NbarModule extends XposedModule {
                 Log.i("OneFluidBridge", "lockbar host touch action=" + action + " x=" + ev.getX()
                         + " y=" + ev.getY() + " handled=" + handled);
                 return handled;
+            }
+            if (lockbarTouchOwned && action == MotionEvent.ACTION_MOVE) {
+                ViewParent p = getParent();
+                if (p != null) p.requestDisallowInterceptTouchEvent(true);
             }
             View ojView = lockbarOjView;
             boolean guardFullscreen = false;
@@ -2536,6 +2727,7 @@ public final class NbarModule extends XposedModule {
                 if (guardFullscreen) NbarModule.lockbarSetBool(ojView, "T", false);
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                lockbarTouchOwned = false;
                 ViewParent p = getParent();
                 if (p != null) p.requestDisallowInterceptTouchEvent(false);
             }
@@ -3132,6 +3324,8 @@ public final class NbarModule extends XposedModule {
             }
             waN.invoke(waObj, value, key);
         }
+        // Now Bar expanded media lyrics toggle (OneFluid's nblyr key).
+        waN.invoke(waObj, NbarSettings.nowBarLyrics(ctx) ? 1 : 0, "nblyr");
         // Lockbar look follows the Now Bar look setting (Now Bar is the source).
         waN.invoke(waObj, nblook, "lblook");
         refreshUwStyle(waObj, ctx);
@@ -3184,6 +3378,7 @@ public final class NbarModule extends XposedModule {
             h = h * 31 + NbarSettings.getWaStyle(ctx, NbarSettings.WA_STYLE_KEYS[i],
                     NbarSettings.WA_STYLE_DEFS[i]);
         }
+        h = h * 31 + (NbarSettings.nowBarLyrics(ctx) ? 1 : 0);
         return h;
     }
 
@@ -3582,6 +3777,19 @@ public final class NbarModule extends XposedModule {
                         return out;
                     });
                     count++;
+                } else if (name.equals("onNotificationRankingUpdate")) {
+                    m.setAccessible(true);
+                    hook(m).intercept(chain -> {
+                        Object out = chain.proceed();
+                        try {
+                            List<Object> a = chain.getArgs();
+                            if (a != null && !a.isEmpty()) captureRankingUpdate(a.get(0));
+                        } catch (Throwable t) {
+                            note("ranking update hook error: " + unwrap(t));
+                        }
+                        return out;
+                    });
+                    count++;
                 } else if (name.equals("onListenerConnected")) {
                     m.setAccessible(true);
                     hook(m).intercept(chain -> {
@@ -3613,11 +3821,63 @@ public final class NbarModule extends XposedModule {
         synchronized (bridgeNotifications) {
             if ("onNotificationPosted".equals(op)) {
                 bridgeNotifications.put(sbn.getKey(), sbn);
+                captureNotificationImportance(sbn, args);
             } else {
                 bridgeNotifications.remove(sbn.getKey());
+                if (sbn.getKey() != null) bridgeNotificationImportance.remove(sbn.getKey());
             }
         }
         updateNowBarItems();
+    }
+
+    private void captureNotificationImportance(StatusBarNotification sbn, List<Object> args) {
+        if (sbn == null || sbn.getKey() == null) return;
+        Object rankingObj = args != null && args.size() > 1 ? args.get(1) : null;
+        int importance = rankingImportance(rankingObj, sbn.getKey());
+        if (importance >= 0) bridgeNotificationImportance.put(sbn.getKey(), importance);
+    }
+
+    private static int rankingImportance(Object rankingObj, String key) {
+        if (key == null || !(rankingObj instanceof NotificationListenerService.RankingMap)) return -1;
+        try {
+            NotificationListenerService.RankingMap map =
+                    (NotificationListenerService.RankingMap) rankingObj;
+            NotificationListenerService.Ranking ranking =
+                    new NotificationListenerService.Ranking();
+            if (map.getRanking(key, ranking)) return ranking.getImportance();
+        } catch (Throwable ignored) {
+        }
+        return -1;
+    }
+
+    private void captureRankingUpdate(Object rankingObj) {
+        if (!(rankingObj instanceof NotificationListenerService.RankingMap)) return;
+        try {
+            NotificationListenerService.RankingMap map =
+                    (NotificationListenerService.RankingMap) rankingObj;
+            NotificationListenerService.Ranking ranking =
+                    new NotificationListenerService.Ranking();
+            String[] keys = map.getOrderedKeys();
+            if (keys == null) return;
+            for (String key : keys) {
+                if (key == null) continue;
+                try {
+                    if (map.getRanking(key, ranking)) {
+                        bridgeNotificationImportance.put(key, ranking.getImportance());
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable t) {
+            note("ranking update capture failed: " + unwrap(t));
+        }
+    }
+
+    private boolean isSilentNotification(StatusBarNotification sbn) {
+        if (sbn == null || sbn.getKey() == null) return false;
+        Integer importance = bridgeNotificationImportance.get(sbn.getKey());
+        return importance != null
+                && importance.intValue() <= NotificationManager.IMPORTANCE_LOW;
     }
 
     private void seedBridgeNotifications(Object listener) {
@@ -3632,6 +3892,12 @@ public final class NbarModule extends XposedModule {
                 for (StatusBarNotification sbn : list) {
                     if (sbn != null) bridgeNotifications.put(sbn.getKey(), sbn);
                 }
+            }
+            try {
+                Method cur = listener.getClass().getMethod("getCurrentRanking");
+                cur.setAccessible(true);
+                captureRankingUpdate(cur.invoke(listener));
+            } catch (Throwable ignored) {
             }
             note("seeded notifications from NotificationListener: " + list.length);
             updateNowBarItems();
@@ -3681,6 +3947,7 @@ public final class NbarModule extends XposedModule {
         });
         ArrayList<Object> candidates = new ArrayList<>();
         HashSet<String> consumed = new HashSet<>();
+        Set<String> excludedPackages = NbarSettings.excludedPackages(ctx);
         if (NbarSettings.showLive(ctx)) {
             List<Object> chips;
             synchronized (liveChipLock) {
@@ -3688,7 +3955,7 @@ public final class NbarModule extends XposedModule {
             }
             for (Object chip : chips) {
                 if (candidates.size() >= FLUIDBAR_MAX_CANDIDATES) break;
-                RealItem chipItem = buildRealItemFromChip(ctx, chip);
+                RealItem chipItem = buildRealItemFromChip(ctx, chip, excludedPackages);
                 if (chipItem == null) continue;
                 candidates.add(chipItem);
                 String nk = strNoThrow(chip, "getNotificationKey");
@@ -3697,7 +3964,7 @@ public final class NbarModule extends XposedModule {
         }
         for (StatusBarNotification sbn : snapshot) {
             if (candidates.size() >= FLUIDBAR_MAX_CANDIDATES) break;
-            if (!isBridgeItemCandidate(sbn)) continue;
+            if (!isBridgeItemCandidate(sbn, excludedPackages)) continue;
             String key = sbn.getKey();
             if (key != null && consumed.contains(key)) continue;
             Object item = buildRealItem(ctx, sbn);
@@ -4109,7 +4376,7 @@ public final class NbarModule extends XposedModule {
                     gx.postInvalidateOnAnimation();
                     return 16L;
                 }
-                // Reached the end: hold, and ease the edge fade mask away.
+                // Reached the end: hold (left fade stays, right fade is gone).
                 fluidbarMarqueePhase = 2;
                 fluidbarMarqueePhaseStart = now;
                 gx.invalidate();
@@ -4117,17 +4384,9 @@ public final class NbarModule extends XposedModule {
             }
             if (fluidbarMarqueePhase == 2) {
                 long elapsed = now - fluidbarMarqueePhaseStart;
-                float t = Math.min(1f, Math.max(0f,
-                        elapsed / (float) FLUIDBAR_MARQUEE_FADE_OUT_MS));
-                float eased = 1f - (float) Math.pow(1f - t, 3.0);
-                applyFluidbarMarqueeFade(gx, eased);
                 if (elapsed >= FLUIDBAR_MARQUEE_HOLD_MS) {
                     fluidbarMarqueePhase = 3;
                     fluidbarMarqueePhaseStart = now;
-                    return 16L;
-                }
-                if (t < 1f) {
-                    gx.invalidate();
                     return 16L;
                 }
                 return Math.min(60L, Math.max(8L, FLUIDBAR_MARQUEE_HOLD_MS - elapsed));
@@ -4141,7 +4400,6 @@ public final class NbarModule extends XposedModule {
             float raw = marqueeInverseEase(desiredProgress);
             fluidbarGxZ0Field.setLong(gx,
                     now - Math.round(raw * fluidbarMarqueeDuration));
-            applyFluidbarMarqueeFade(gx, Math.max(0f, smooth));
             if (elapsed >= FLUIDBAR_MARQUEE_RETURN_MS) {
                 fluidbarMarqueePhase = 0;
                 fluidbarMarqueePhaseStart = now;
@@ -4307,7 +4565,7 @@ public final class NbarModule extends XposedModule {
         return 10;
     }
 
-    private boolean isBridgeItemCandidate(StatusBarNotification sbn) {
+    private boolean isBridgeItemCandidate(StatusBarNotification sbn, Set<String> excludedPackages) {
         if (sbn == null) return false;
         Notification n = sbn.getNotification();
         if (n == null) return false;
@@ -4317,7 +4575,9 @@ public final class NbarModule extends XposedModule {
                 || BRIDGE_PKG.equals(pkg) || "org.matrix.vector".equals(pkg)) {
             return false;
         }
-        if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return false;
+        if (isExcludedPackage(excludedPackages, pkg)) return false;
+        boolean isCall = "call".equals(n.category) || n.fullScreenIntent != null;
+        if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0 && !isCall) return false;
         CharSequence title = n.extras != null ? n.extras.getCharSequence(Notification.EXTRA_TITLE) : null;
         CharSequence text = n.extras != null ? n.extras.getCharSequence(Notification.EXTRA_TEXT) : null;
         if (title == null) title = n.tickerText;
@@ -4342,19 +4602,33 @@ public final class NbarModule extends XposedModule {
             }
         } catch (Throwable ignored) {
         }
-        if (title == null && text == null && !promoted && metric == null && !chronometer) {
+        if (title == null && text == null && !promoted && metric == null && !chronometer
+                && !isCall) {
             return false;
         }
         String cat = n.category;
-        boolean liveCat = "call".equals(cat) || "alarm".equals(cat)
+        boolean liveCat = isCall || "alarm".equals(cat)
                 || "transport".equals(cat) || "navigation".equals(cat)
                 || "progress".equals(cat);
         Context ctx = bridgeContext;
         if (ctx == null) ctx = resolveSystemUiContext();
         if (media) return ctx == null || NbarSettings.showMedia(ctx);
+        // Silent (LOW/MIN importance) notifications are hidden unless they are
+        // progress-bar notifications or calls. Activity chips are built separately
+        // above and are never subject to this filter.
+        if (!isCall && isSilentNotification(sbn) && !progress && !"progress".equals(cat)) return false;
         boolean liveItem = promoted || metric != null || progress || chronometer || liveCat || ongoing;
         if (!liveItem) return false;
         return ctx == null || NbarSettings.showLive(ctx);
+    }
+
+    private static boolean isExcludedPackage(Set<String> excluded, String pkg) {
+        if (excluded == null || excluded.isEmpty() || pkg == null || pkg.isEmpty()) return false;
+        if (excluded.contains(pkg)) return true;
+        for (String e : excluded) {
+            if (e.equalsIgnoreCase(pkg)) return true;
+        }
+        return false;
     }
 
     private Object buildRealItem(Context ctx, StatusBarNotification sbn) {
@@ -4424,7 +4698,7 @@ public final class NbarModule extends XposedModule {
         return item;
     }
 
-    private RealItem buildRealItemFromChip(Context ctx, Object chip) {
+    private RealItem buildRealItemFromChip(Context ctx, Object chip, Set<String> excludedPackages) {
         try {
             if (chip == null) return null;
             String key = strNoThrow(chip, "getKey");
@@ -4436,6 +4710,11 @@ public final class NbarModule extends XposedModule {
                 synchronized (bridgeNotifications) {
                     sbn = bridgeNotifications.get(notifKey);
                 }
+            }
+            if (isExcludedPackage(excludedPackages, managingPkg)
+                    || (sbn != null && isExcludedPackage(excludedPackages, sbn.getPackageName()))
+                    || isExcludedPackage(excludedPackages, packageFromNotificationKey(notifKey))) {
+                return null;
             }
             Object content = objNoThrow(chip, "getContent");
             Object chipIcon = objNoThrow(chip, "getIcon");
@@ -5555,7 +5834,11 @@ public final class NbarModule extends XposedModule {
                     hook(idle).intercept(chain -> {
                         Object result = chain.proceed();
                         try {
-                            self.updateLockbarOverlayHidden(Boolean.TRUE.equals(result));
+                            boolean hidden = Boolean.TRUE.equals(result);
+                            // During AOD/doze the lockscreen overlay state must not
+                            // hide our host; keep it visible while non-interactive.
+                            if (hidden && !isInteractiveScreen()) hidden = false;
+                            self.updateLockbarOverlayHidden(hidden);
                         } catch (Throwable t) {
                             self.note("lockbar overlay sync failed: " + self.unwrap(t));
                         }
@@ -5791,10 +6074,59 @@ public final class NbarModule extends XposedModule {
             boolean hidden = Boolean.TRUE.equals(idle.invoke(null, contentScope));
             // Keep the Lockbar host alive while the screen is off / on AOD so
             // the AOD Lockbar can be shown; only hide it while interactive.
-            if (hidden && !isInteractiveScreen()) hidden = false;
+            boolean interactive = isInteractiveScreen();
+            if (hidden && !interactive) hidden = false;
             updateLockbarOverlayHidden(hidden);
+            if (!interactive) driveLockbarAod();
         } catch (Throwable t) {
             note("lockbar overlay refresh failed: " + unwrap(t));
+        }
+    }
+
+    /**
+     * OneFluid parks the Lockbar while dozing (f4=true -> R3=false) and its tick
+     * stops once the screen is non-interactive. During AOD, keep the embedded
+     * Lockbar active and drive oj.j1(true) so the collapsed pill renders on top
+     * of the AOD scene.
+     */
+    private void driveLockbarAod() {
+        View oj = lockbarOjView;
+        Method j1 = lockbarJ1Method;
+        if (oj == null || j1 == null) return;
+        try {
+            long now = SystemClock.uptimeMillis();
+            boolean changed = false;
+            if (lockbarGetBool(oj, "f4")) { lockbarSetBool(oj, "f4", false); changed = true; }
+            if (lockbarGetBool(oj, "h4")) { lockbarSetBool(oj, "h4", false); changed = true; }
+            if (lockbarGetBool(oj, "i4")) { lockbarSetBool(oj, "i4", false); changed = true; }
+            if (lockbarGetBool(oj, "o4")) { lockbarSetBool(oj, "o4", false); changed = true; }
+            if (changed) lockbarSetFloat(oj, "S3", 1f);
+            try {
+                lockbarField(oj.getClass(), "s2").setDouble(oj, -1.0d);
+            } catch (Throwable ignored) {
+            }
+            if (now - lockbarAodTickLast >= 500L) {
+                lockbarAodTickLast = now;
+                j1.invoke(oj, Boolean.TRUE);
+                oj.invalidate();
+            }
+            if (now - lockbarAodLogLast >= 4000L) {
+                lockbarAodLogLast = now;
+                View host = lockbarCurrentHost;
+                Object q = null;
+                try { q = lockbarGet(oj, "Q"); } catch (Throwable ignored) {}
+                note("lockbar AOD drive: R3=" + fieldString(lockbarRuntimeClasses.oj, oj, "R3")
+                        + " f4=" + fieldString(lockbarRuntimeClasses.oj, oj, "f4")
+                        + " h4=" + fieldString(lockbarRuntimeClasses.oj, oj, "h4")
+                        + " Q=" + (q != null)
+                        + " T=" + fieldString(lockbarRuntimeClasses.oj, oj, "T")
+                        + " size=" + oj.getWidth() + "x" + oj.getHeight()
+                        + " hostVis=" + (host == null ? "null" : host.getVisibility())
+                        + " hostShown=" + (host != null && host.isShown())
+                        + " hostAtt=" + (host != null && host.isAttachedToWindow()));
+            }
+        } catch (Throwable t) {
+            note("lockbar AOD drive failed: " + unwrap(t));
         }
     }
 
@@ -6057,6 +6389,13 @@ public final class NbarModule extends XposedModule {
                         }
                         try {
                             setLongField(ojObj, c.oj, "P3", SystemClock.uptimeMillis());
+                        } catch (Throwable ignored) {
+                        }
+                        try {
+                            // Never replay OneFluid's appear fade/scale bounce.
+                            Field s2f = c.oj.getDeclaredField("s2");
+                            s2f.setAccessible(true);
+                            s2f.setDouble(ojObj, -1.0d);
                         } catch (Throwable ignored) {
                         }
                         try {
@@ -6622,6 +6961,12 @@ public final class NbarModule extends XposedModule {
         f.setLong(obj, value);
     }
 
+    private void setDoubleField(Object obj, Class<?> clazz, String name, double value) throws Exception {
+        Field f = clazz.getDeclaredField(name);
+        f.setAccessible(true);
+        f.setDouble(obj, value);
+    }
+
     private void setIntFieldIfExists(Object obj, String name, int value) {
         try {
             Field f = obj.getClass().getField(name);
@@ -6847,6 +7192,7 @@ public final class NbarModule extends XposedModule {
             final Method i1 = findMethodOrNull(ojClass, "i1", Canvas.class, TextPaint.class,
                     String.class, float.class, float.class, float.class, int.class, float.class, int.class);
             lockbarI1Method = i1;
+            lockbarJ1Method = findMethodOrNull(ojClass, "j1", boolean.class);
             if (i1 != null) {
                 hook(i1).intercept(chain -> handleOjI1(chain));
             }
@@ -6872,8 +7218,61 @@ public final class NbarModule extends XposedModule {
                     return null;
                 });
             }
+            Method yMethod = findMethodOrNull(ojClass, "Y");
+            if (yMethod != null) {
+                // OneFluid's screen-off AOD path parks the Lockbar (f4/h4, R3=false)
+                // and may start its own AOD clock window. Keep the pill active and
+                // steady across AOD instead, so no hide/appear animation plays.
+                hook(yMethod).intercept(chain -> null);
+            }
+            if (lockbarJ1Method != null) {
+                hook(lockbarJ1Method).intercept(chain -> {
+                    Object self = chain.getThisObject();
+                    Object[] a = chain.getArgs().toArray();
+                    boolean interactiveArg = a.length > 0 && Boolean.TRUE.equals(a[0]);
+                    if (!interactiveArg && self == lockbarOjView && !isInteractiveScreen()) {
+                        // OneFluid stops its tick and calls j1(false) once the screen is
+                        // non-interactive, which deactivates the Lockbar and later replays
+                        // the bounce. Treat doze/AOD as active instead.
+                        a[0] = Boolean.TRUE;
+                        return chain.proceed(a);
+                    }
+                    return chain.proceed();
+                });
+            }
+            Method gDraw = findMethodOrNull(ojClass, "G", Canvas.class, double.class, int.class, float.class);
+            if (gDraw != null) {
+                hook(gDraw).intercept(chain -> {
+                    Object self = chain.getThisObject();
+                    boolean shifted = false;
+                    float savedE2 = 0f;
+                    try {
+                        if (lockbarGetBool(self, "F2")) {
+                            float density = lockbarGetFloat(self, "c");
+                            savedE2 = lockbarGetFloat(self, "E2");
+                            if (density > 0f) {
+                                lockbarSetFloat(self, "E2", savedE2 - 12f * density);
+                                shifted = true;
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        return chain.proceed();
+                    } finally {
+                        if (shifted) {
+                            try {
+                                lockbarSetFloat(self, "E2", savedE2);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
+                });
+            }
             note("lockbar render hooks installed: m0=" + (m0 != null)
-                    + " i1=" + (i1 != null) + " fk.q=" + (fkClass != null) + " p1=" + (p1 != null));
+                    + " i1=" + (i1 != null) + " fk.q=" + (fkClass != null) + " p1=" + (p1 != null)
+                    + " G=" + (gDraw != null) + " j1=" + (lockbarJ1Method != null)
+                    + " Y=" + (yMethod != null));
         } catch (Throwable t) {
             note("lockbar render hooks failed: " + Log.getStackTraceString(t));
         }
@@ -6989,6 +7388,12 @@ public final class NbarModule extends XposedModule {
                 }
             }
         }
+        // Controls are replaced by the artist line, so their touch hit-test
+        // anchor (K3) must be moved outside the pill too.
+        try {
+            lockbarSetFloat(thisObj, "K3", -100000f);
+        } catch (Throwable ignored) {
+        }
         if (showArtistLine && artist != null && canvas != null) {
             try {
                 float density = lockbarGetFloat(thisObj, "c");
@@ -7004,7 +7409,7 @@ public final class NbarModule extends XposedModule {
                         Object y0 = lockbarGet(thisObj, "y0");
                         if (y0 instanceof TextPaint) {
                             lockbarI1Method.invoke(thisObj, canvas, y0, artist, textLeft,
-                                    pad + f3, textWidth, color, f4 * 0.9f, shadow);
+                                    f3 + (8f * density), textWidth, color, f4 * 0.9f, shadow);
                         }
                     }
                 }
@@ -7029,6 +7434,7 @@ public final class NbarModule extends XposedModule {
             lockbarSetFloat(oj, "Z3", 0f);
             lockbarSetFloat(oj, "j4", 0f);
             lockbarSetFloat(oj, "H4", 0f);
+            lockbarField(oj.getClass(), "s2").setDouble(oj, -1.0d);
             if (oj instanceof View) ((View) oj).invalidate();
         } catch (Throwable t) {
             Log.i(TAG, "lockbar AOD wake hook failed: " + t);
@@ -7045,6 +7451,24 @@ public final class NbarModule extends XposedModule {
             fluidbarExG2Field = findFieldOrNull(exClass, "g");
             fluidbarExHField = findFieldOrNull(exClass, "h");
             fluidbarExBField = findFieldOrNull(exClass, "b");
+            fluidbarExFField = findFieldOrNull(exClass, "f");
+            fluidbarExGField = findFieldOrNull(exClass, "g");
+            fluidbarExIField = findFieldOrNull(exClass, "i");
+            fluidbarGxH1Field = findFieldOrNull(gxClass, "H1");
+            fluidbarGxO0Field = findFieldOrNull(gxClass, "O0");
+            fluidbarGxN3Field = findFieldOrNull(gxClass, "n3");
+            fluidbarGxZAnimField = findFieldOrNull(gxClass, "z");
+            fluidbarGxO3Field = findFieldOrNull(gxClass, "o3");
+            if (fluidbarGxZAnimField != null) {
+                fluidbarJkAField = findFieldOrNull(fluidbarGxZAnimField.getType(), "a");
+            }
+            fluidbarGxM1Method = findMethodOrNull(gxClass, "m1", Paint.class, int.class);
+            fluidbarGxV0Method = findMethodOrNull(gxClass, "v0", Paint.class, float.class);
+            fluidbarGxVMethod = findMethodOrNull(gxClass, "V", Canvas.class, String.class,
+                    float.class, float.class, float.class, boolean.class);
+            if (fluidbarGxL3Field == null) fluidbarGxL3Field = findFieldOrNull(gxClass, "l3");
+            if (fluidbarGxZ0Field == null) fluidbarGxZ0Field = findFieldOrNull(gxClass, "Z0");
+            if (fluidbarGxHMethod == null) fluidbarGxHMethod = findMethodOrNull(gxClass, "h");
             try {
                 Class<?> uwCls = Class.forName("uw", false, cl);
                 fluidbarUwKMethod = findMethodOrNull(uwCls, "k", int.class);
@@ -7110,23 +7534,49 @@ public final class NbarModule extends XposedModule {
                 hook(pM).intercept(chain -> {
                     Object[] a = chain.getArgs().toArray();
                     Object exObj = a[1];
-                    String exId = null;
-                    if (exObj != null && fluidbarExAField != null) {
+                    boolean suppressedBars = false;
+                    if (exObj != null && fluidbarExBField != null) {
                         try {
-                            Object v = fluidbarExAField.get(exObj);
-                            exId = v == null ? null : String.valueOf(v);
+                            if (fluidbarExBField.getBoolean(exObj)) {
+                                fluidbarExBField.setBoolean(exObj, false);
+                                suppressedBars = true;
+                            }
                         } catch (Throwable ignored) {
                         }
                     }
-                    if (NBAR_IDLE_ID.equals(exId)) {
-                        try {
-                            drawIdleBarP(chain.getThisObject(), (Canvas) a[0], exObj, (RectF) a[2],
-                                    ((Number) a[3]).intValue(), ((Number) a[4]).floatValue());
-                        } catch (Throwable ignored) {
+                    try {
+                        String exId = null;
+                        if (exObj != null && fluidbarExAField != null) {
+                            try {
+                                Object v = fluidbarExAField.get(exObj);
+                                exId = v == null ? null : String.valueOf(v);
+                            } catch (Throwable ignored) {
+                            }
                         }
-                        return null;
+                        if (NBAR_IDLE_ID.equals(exId)) {
+                            try {
+                                drawIdleBarP(chain.getThisObject(), (Canvas) a[0], exObj, (RectF) a[2],
+                                        ((Number) a[3]).intValue(), ((Number) a[4]).floatValue());
+                            } catch (Throwable ignored) {
+                            }
+                            return null;
+                        }
+                        if (exObj != null) {
+                            try {
+                                if (interceptGxOverflowTitle(chain, a, exObj)) return null;
+                            } catch (Throwable t) {
+                                note("gx title override failed: " + unwrap(t));
+                            }
+                        }
+                        return chain.proceed();
+                    } finally {
+                        if (suppressedBars) {
+                            try {
+                                fluidbarExBField.setBoolean(exObj, true);
+                            } catch (Throwable ignored) {
+                            }
+                        }
                     }
-                    return chain.proceed();
                 });
             }
             Method e1 = findMethodOrNull(gxClass, "E1", Canvas.class, TextPaint.class, CharSequence.class,
@@ -7185,6 +7635,165 @@ public final class NbarModule extends XposedModule {
         } catch (Throwable t) {
             note("gx render hooks failed: " + Log.getStackTraceString(t));
         }
+    }
+
+    /**
+     * Draws the Now Bar collapsed title ourselves so edge fades follow the real
+     * visible text edges (left fade kept while scrolled, right fade removed at
+     * the end) and the DST_IN mask covers the full layer (no 1px leak).
+     */
+    private static boolean interceptGxOverflowTitle(XposedInterface.Chain chain, Object[] a, Object exObj)
+            throws Throwable {
+        Object thisObj = chain.getThisObject();
+        if (!(thisObj instanceof View) || exObj == null) return false;
+        View gx = (View) thisObj;
+        if (gx.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) return false;
+        if (fluidbarExFField == null || fluidbarExGField == null || fluidbarExHField == null
+                || fluidbarExIField == null || fluidbarGxH1Field == null || fluidbarGxO0Field == null
+                || fluidbarGxN3Field == null || fluidbarGxO3Field == null || fluidbarGxL3Field == null
+                || fluidbarGxHMethod == null || fluidbarGxM1Method == null || fluidbarGxV0Method == null) {
+            return false;
+        }
+        if (fluidbarExIField.get(exObj) != null) return false;
+        if (fluidbarGxO3Field.getBoolean(gx)) return false;
+        Object textObj = fluidbarExFField.get(exObj);
+        if (!(textObj instanceof String) || ((String) textObj).isEmpty()) return false;
+        Object h1Obj = fluidbarGxH1Field.get(gx);
+        Object l3Obj = fluidbarGxL3Field.get(gx);
+        if (!(h1Obj instanceof TextPaint) || !(l3Obj instanceof Paint)) return false;
+        float alphaF2 = ((Number) a[5]).floatValue();
+        if (alphaF2 <= 0.01f) return false;
+        Canvas canvas = (Canvas) a[0];
+        RectF rectF = (RectF) a[2];
+        if (canvas == null || rectF == null) return false;
+        int colorIdx = ((Number) a[3]).intValue();
+        float offsetY = ((Number) a[6]).floatValue();
+        long timeMs = ((Number) a[8]).longValue();
+        boolean scrolling = ((Boolean) a[9]).booleanValue();
+        float density = fluidbarGxHField != null
+                ? fluidbarGxHField.getFloat(gx) : gx.getResources().getDisplayMetrics().density;
+        if (density <= 0f) density = 3f;
+        TextPaint tp = (TextPaint) h1Obj;
+        Paint mask = (Paint) l3Obj;
+        String text = (String) textObj;
+        float rawTextSize = fluidbarExGField.getFloat(exObj);
+        float textSize = rawTextSize > 0f ? rawTextSize : 12f * density;
+        tp.setTextSize(textSize);
+        tp.setTypeface((Typeface) fluidbarExHField.get(exObj));
+        float measure = tp.measureText(text);
+        float avail = ((Number) fluidbarGxHMethod.invoke(gx)).floatValue();
+        if (!(measure > avail + 1.0f) || avail <= 1f) return false;
+
+        // Hide OneFluid's own title draw, let it paint icon/bars, then draw our title.
+        fluidbarExFField.set(exObj, null);
+        try {
+            chain.proceed();
+        } finally {
+            fluidbarExFField.set(exObj, text);
+        }
+
+        int color = Color.WHITE;
+        if (fluidbarUwKMethod != null) {
+            try {
+                Object c = fluidbarUwKMethod.invoke(null, colorIdx);
+                if (c instanceof Number) color = ((Number) c).intValue();
+            } catch (Throwable ignored) {
+            }
+        }
+        tp.setTextSize(textSize);
+        tp.setTypeface((Typeface) fluidbarExHField.get(exObj));
+        tp.setColor(color);
+        fluidbarGxM1Method.invoke(gx, tp, colorIdx);
+        float n3 = fluidbarGxN3Field.getFloat(gx);
+        fluidbarGxV0Method.invoke(gx, tp, n3);
+        try {
+            if (fluidbarGxV2Field != null) fluidbarGxV2Field.set(gx, exObj);
+            if (fluidbarGxW2Field != null) fluidbarGxW2Field.set(gx, text);
+            if (fluidbarGxX2Field != null) fluidbarGxX2Field.setFloat(gx, rawTextSize);
+            if (fluidbarGxY2Field != null) fluidbarGxY2Field.setFloat(gx, measure);
+        } catch (Throwable ignored) {
+        }
+
+        float o0 = fluidbarGxO0Field.getFloat(gx);
+        float left = rectF.left + o0;
+        float right = left + avail;
+        float zA = 1f;
+        if (fluidbarGxZAnimField != null && fluidbarJkAField != null) {
+            try {
+                Object zObj = fluidbarGxZAnimField.get(gx);
+                if (zObj != null) zA = fluidbarJkAField.getFloat(zObj);
+            } catch (Throwable ignored) {
+            }
+        }
+        zA = Math.max(0f, Math.min(1f, zA));
+        float baseX = left - ((1f - zA) * 7f * density);
+        float overflow = measure - avail;
+        float offset = 0f;
+        if (scrolling && overflow > 1f && fluidbarGxZ0Field != null) {
+            float scale = 1f;
+            if (fluidbarKkMMethod != null) {
+                try {
+                    Object s = fluidbarKkMMethod.invoke(null);
+                    if (s instanceof Number && ((Number) s).floatValue() > 0.05f) {
+                        scale = ((Number) s).floatValue();
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            float duration = ((overflow / (30f * density)) * 1000f) / scale;
+            if (duration < 1f) duration = 1f;
+            float progress = ((float) (timeMs - fluidbarGxZ0Field.getLong(gx))) / duration;
+            if (progress < 0f) progress = 0f;
+            if (progress > 1f) progress = 1f;
+            float eased = (3f - 2f * progress) * progress * progress;
+            offset = overflow * eased;
+        }
+        float textX = baseX - offset;
+        float textRight = textX + measure;
+        boolean leftFade = textX < left - 0.5f;
+        boolean rightFade = textRight > right + 0.5f;
+        float centerY = rectF.centerY() + offsetY;
+        Paint.FontMetrics fm = tp.getFontMetrics();
+        float baseline = centerY - ((fm.ascent + fm.descent) / 2f);
+        float margin = Math.max(8f * density, 24f);
+        float layerL = Math.min(left, textX) - margin;
+        float layerR = Math.max(right, textRight) + margin;
+        float layerT = rectF.top - margin;
+        float layerB = rectF.bottom + margin;
+        int save = canvas.saveLayer(layerL, layerT, layerR, layerB, null);
+        try {
+            boolean drawn = false;
+            if (fluidbarGxVMethod != null) {
+                try {
+                    fluidbarGxVMethod.invoke(gx, canvas, text, textX, baseline, alphaF2, scrolling);
+                    drawn = true;
+                } catch (Throwable ignored) {
+                }
+            }
+            if (!drawn) canvas.drawText(text, textX, baseline, tp);
+            mask.setShader(null);
+            mask.setColorFilter(null);
+            mask.setMaskFilter(null);
+            mask.setColor(Color.BLACK);
+            mask.setAlpha(255);
+            float width = Math.max(1f, right - left);
+            float leftStop = leftFade ? Math.min(1f, (5f * density) / width) : 0f;
+            float rightStop = rightFade ? Math.max(0f, 1f - (8f * density) / width) : 1f;
+            if (leftStop > rightStop) rightStop = leftStop;
+            int colorL = leftFade ? 0 : Color.BLACK;
+            int colorR = rightFade ? 0 : Color.BLACK;
+            mask.setShader(new LinearGradient(left, 0f, right, 0f,
+                    new int[]{colorL, Color.BLACK, Color.BLACK, colorR},
+                    new float[]{0f, leftStop, rightStop, 1f}, Shader.TileMode.CLAMP));
+            float overshoot = Math.max(32f, density * 10f);
+            canvas.drawRect(layerL - overshoot, layerT - overshoot,
+                    layerR + overshoot, layerB + overshoot, mask);
+            mask.setShader(null);
+        } finally {
+            canvas.restoreToCount(save);
+            tp.setMaskFilter(null);
+        }
+        return true;
     }
 
     private static void applyIdleBarWidth(Object gxObj) {
