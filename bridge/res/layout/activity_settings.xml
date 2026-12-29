@@ -1,0 +1,407 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/nbar_bg"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingLeft="20dp"
+        android:paddingTop="28dp"
+        android:paddingRight="20dp"
+        android:paddingBottom="32dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:text="Nbar"
+            android:textColor="@color/nbar_text"
+            android:textSize="32sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Now Bar + Lockbar"
+            android:textColor="@color/nbar_accent"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:lineSpacingExtra="2dp"
+            android:text="Control what appears above your apps, on the lock screen, and how live activities behave."
+            android:textColor="@color/nbar_text_secondary"
+            android:textSize="14sp" />
+
+        <TextView
+            style="@style/NbarSectionLabel"
+            android:text="Now Bar" />
+
+        <LinearLayout style="@style/NbarCard">
+
+            <LinearLayout style="@style/NbarRow">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        style="@style/NbarRowTitle"
+                        android:text="Enable Now Bar" />
+                    <TextView
+                        style="@style/NbarRowSummary"
+                        android:text="Show the Now Bar capsule in the status bar" />
+                </LinearLayout>
+                <Switch
+                    android:id="@+id/sw_nowbar"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/NbarRow"
+                android:layout_marginTop="16dp">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        style="@style/NbarRowTitle"
+                        android:text="Media and music" />
+                    <TextView
+                        style="@style/NbarRowSummary"
+                        android:text="Show now playing media and its controls in the Now Bar" />
+                </LinearLayout>
+                <Switch
+                    android:id="@+id/sw_media"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/NbarRow"
+                android:layout_marginTop="16dp">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        style="@style/NbarRowTitle"
+                        android:text="Live activities" />
+                    <TextView
+                        style="@style/NbarRowSummary"
+                        android:text="Port timers, calls, screen recording, sharing and casting into the Now Bar" />
+                </LinearLayout>
+                <Switch
+                    android:id="@+id/sw_live"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/NbarRow"
+                android:layout_marginTop="16dp">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        style="@style/NbarRowTitle"
+                        android:text="Live activity actions" />
+                    <TextView
+                        style="@style/NbarRowSummary"
+                        android:text="Show notification action buttons and Stop controls in expanded Now Bar cards" />
+                </LinearLayout>
+                <Switch
+                    android:id="@+id/sw_live_actions"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/NbarRow"
+                android:layout_marginTop="16dp">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        style="@style/NbarRowTitle"
+                        android:text="Hide native live chips" />
+                    <TextView
+                        style="@style/NbarRowSummary"
+                        android:text="Suppress Android's own live activity chips in the status bar" />
+                </LinearLayout>
+                <Switch
+                    android:id="@+id/sw_hide_native"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/NbarRow"
+                android:layout_marginTop="16dp">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        style="@style/NbarRowTitle"
+                        android:text="Hide native lock screen card" />
+                    <TextView
+                        style="@style/NbarRowSummary"
+                        android:text="Suppress Android's promoted live activity card on the lock screen and AOD" />
+                </LinearLayout>
+                <Switch
+                    android:id="@+id/sw_hide_native_lock"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            style="@style/NbarSectionLabel"
+            android:text="Idle bar" />
+
+        <LinearLayout style="@style/NbarCard">
+
+            <LinearLayout style="@style/NbarRow">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        style="@style/NbarRowTitle"
+                        android:text="Enable idle bar" />
+                    <TextView
+                        style="@style/NbarRowSummary"
+                        android:text="When nothing is active, keep the Lockbar hidden and show text or an emoji in the Now Bar" />
+                </LinearLayout>
+                <Switch
+                    android:id="@+id/sw_idle_enabled"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/row_idle_text"
+                style="@style/NbarRow"
+                android:layout_marginTop="16dp"
+                android:clickable="true"
+                android:focusable="true">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        style="@style/NbarRowTitle"
+                        android:text="Idle text or emoji" />
+                    <TextView
+                        style="@style/NbarRowSummary"
+                        android:id="@+id/tv_idle_text"
+                        android:text="Tap to choose the text or emoji shown on the idle bar" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            style="@style/NbarSectionLabel"
+            android:text="Appearance · Look" />
+
+        <LinearLayout
+            android:id="@+id/card_appearance"
+            style="@style/NbarCard" />
+
+        <TextView
+            android:id="@+id/label_material"
+            style="@style/NbarSectionLabel"
+            android:text="Material &amp; blur" />
+
+        <LinearLayout
+            android:id="@+id/card_material"
+            style="@style/NbarCard" />
+
+        <TextView
+            android:id="@+id/label_colors"
+            style="@style/NbarSectionLabel"
+            android:text="Colors" />
+
+        <LinearLayout
+            android:id="@+id/card_colors"
+            style="@style/NbarCard" />
+
+        <TextView
+            android:id="@+id/label_iridescent"
+            style="@style/NbarSectionLabel"
+            android:text="Iridescent edge" />
+
+        <LinearLayout
+            android:id="@+id/card_iridescent"
+            style="@style/NbarCard" />
+
+        <TextView
+            style="@style/NbarSectionLabel"
+            android:text="Size &amp; position" />
+
+        <LinearLayout
+            android:id="@+id/card_size"
+            style="@style/NbarCard" />
+
+        <TextView
+            style="@style/NbarSectionLabel"
+            android:text="Clock &amp; cutout position" />
+
+        <LinearLayout style="@style/NbarCard">
+
+            <TextView
+                android:id="@+id/tv_gap"
+                style="@style/NbarSliderTitle"
+                android:text="Clock gap: -4 dp" />
+            <TextView
+                style="@style/NbarRowSummary"
+                android:text="Distance from the clock. Negative pulls the capsule closer, positive moves it right." />
+            <SeekBar
+                android:id="@+id/sb_gap"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="18dp"
+                android:layout_marginBottom="18dp"
+                android:background="@color/nbar_divider" />
+
+            <TextView
+                android:id="@+id/tv_margin"
+                style="@style/NbarSliderTitle"
+                android:text="Cutout margin: -12 dp" />
+            <TextView
+                style="@style/NbarRowSummary"
+                android:text="Extra clearance kept between the capsule and the camera cutout" />
+            <SeekBar
+                android:id="@+id/sb_margin"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/NbarSectionLabel"
+            android:text="Motion &amp; performance" />
+
+        <LinearLayout
+            android:id="@+id/card_motion"
+            style="@style/NbarCard" />
+
+        <TextView
+            style="@style/NbarSectionLabel"
+            android:text="Lockbar" />
+
+        <LinearLayout
+            android:id="@+id/card_lockbar"
+            style="@style/NbarCard">
+
+            <LinearLayout style="@style/NbarRow">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        style="@style/NbarRowTitle"
+                        android:text="Enable Lockbar" />
+                    <TextView
+                        style="@style/NbarRowSummary"
+                        android:text="Mirror the Now Bar capsule on the lock screen" />
+                </LinearLayout>
+                <Switch
+                    android:id="@+id/sw_lockbar"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/NbarRow"
+                android:layout_marginTop="16dp">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        style="@style/NbarRowTitle"
+                        android:text="Show clock inside Lockbar" />
+                    <TextView
+                        style="@style/NbarRowSummary"
+                        android:text="Show the Lockbar clock; turn off to hide it completely" />
+                </LinearLayout>
+                <Switch
+                    android:id="@+id/sw_lockbar_clock"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/NbarRow"
+                android:layout_marginTop="16dp">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        style="@style/NbarRowTitle"
+                        android:text="Lockbar wave effects" />
+                    <TextView
+                        style="@style/NbarRowSummary"
+                        android:text="Enable the wave and bend motion on the Lockbar capsule" />
+                </LinearLayout>
+                <Switch
+                    android:id="@+id/sw_lockbar_wave"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/btn_restart"
+            style="@style/NbarPrimaryButton"
+            android:text="Apply and restart System UI" />
+
+        <TextView
+            android:id="@+id/btn_reset"
+            style="@style/NbarSecondaryButton"
+            android:text="Reset to defaults" />
+
+        <TextView
+            android:id="@+id/tv_footer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:gravity="center"
+            android:lineSpacingExtra="2dp"
+            android:text="Settings are stored in Settings.Global as nbar_*.\nAppearance changes apply within a second; restart System UI for everything."
+            android:textColor="@color/nbar_text_secondary"
+            android:textSize="12sp" />
+    </LinearLayout>
+</ScrollView>

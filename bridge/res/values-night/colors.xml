@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="nbar_bg">#FF0D0E11</color>
+    <color name="nbar_card">#FF1A1C21</color>
+    <color name="nbar_card_stroke">#1FFFFFFF</color>
+    <color name="nbar_text">#FFF3F4F8</color>
+    <color name="nbar_text_secondary">#FF9AA0AE</color>
+    <color name="nbar_divider">#1AFFFFFF</color>
+    <color name="nbar_accent">@android:color/system_accent1_300</color>
+    <color name="nbar_on_accent">#FF101114</color>
+    <color name="nbar_secondary_btn_bg">#14FFFFFF</color>
+</resources>
