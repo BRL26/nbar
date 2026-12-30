@@ -219,10 +219,52 @@ public final class SettingsActivity extends Activity {
 
     private void buildLockbarRows() {
         LinearLayout lockbar = findViewById(R.id.card_lockbar);
+        addSettingSwitchRow(lockbar, "Show on AOD",
+                "Show the Lockbar on the always-on display (glass or line, whichever style is selected)",
+                NbarSettings.KEY_LOCKBAR_AOD, NbarSettings.DEF_LOCKBAR_AOD != 0);
+        addSettingSwitchRow(lockbar, "Fit to NothingOS AOD",
+                "Use the NothingOS AOD line style for Lines on the always-on display (thin subtle outline)",
+                NbarSettings.KEY_LOCKBAR_LINES_NOTHINGOS,
+                NbarSettings.DEF_LOCKBAR_LINES_NOTHINGOS != 0);
         LinearLayout row = verticalRow(lockbar);
         row.addView(titleView("Appearance"));
         row.addView(summaryView("Synced with the Now Bar look, material and colors above — the Lockbar follows automatically."));
         lockbar.addView(row);
+    }
+
+    private LinearLayout addSettingSwitchRow(LinearLayout card, String title, String summary,
+                                             final String key, final boolean def) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = card.getChildCount() == 0 ? 0 : dp(18);
+        row.setLayoutParams(rowLp);
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.addView(titleView(title));
+        if (summary != null && !summary.isEmpty()) textCol.addView(summaryView(summary));
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        row.addView(textCol, textLp);
+
+        Switch sw = new Switch(this);
+        sw.setChecked(NbarSettings.getBool(this, key, def));
+        sw.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (!NbarSettings.putInt(SettingsActivity.this, key, isChecked ? 1 : 0)) {
+                Toast.makeText(this, "Could not write setting (grant WRITE_SECURE_SETTINGS)",
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        swLp.leftMargin = dp(12);
+        row.addView(sw, swLp);
+        row.setOnClickListener(v -> sw.toggle());
+        card.addView(row);
+        return row;
     }
 
     private void updateLookVisibility() {

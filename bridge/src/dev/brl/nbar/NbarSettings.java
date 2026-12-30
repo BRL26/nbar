@@ -19,6 +19,9 @@ public final class NbarSettings {
     public static final String KEY_LIVE_ACTIONS = "nbar_live_actions";
     public static final String KEY_LOCKBAR_CLOCK = "nbar_lockbar_clock";
     public static final String KEY_LOCKBAR_WAVE = "nbar_lockbar_wave";
+    public static final String KEY_LOCKBAR_LINES = "nbar_lockbar_lines";
+    public static final String KEY_LOCKBAR_AOD = "nbar_lockbar_aod";
+    public static final String KEY_LOCKBAR_LINES_NOTHINGOS = "nbar_lockbar_lines_nothingos";
     public static final String KEY_GAP_DP = "nbar_gap_dp";
     public static final String KEY_CUTOUT_MARGIN_DP = "nbar_cutout_margin_dp";
     public static final String KEY_IDLE_ENABLED = "nbar_idle_enabled";
@@ -35,6 +38,9 @@ public final class NbarSettings {
     public static final int DEF_LIVE_ACTIONS = 1;
     public static final int DEF_LOCKBAR_CLOCK = 0;
     public static final int DEF_LOCKBAR_WAVE = 0;
+    public static final int DEF_LOCKBAR_LINES = 0;
+    public static final int DEF_LOCKBAR_AOD = 1;
+    public static final int DEF_LOCKBAR_LINES_NOTHINGOS = 0;
     public static final int DEF_GAP_DP = -4;
     public static final int DEF_CUTOUT_MARGIN_DP = -12;
     public static final int DEF_IDLE_ENABLED = 0;
@@ -112,6 +118,18 @@ public final class NbarSettings {
 
     public static boolean lockbarWave(Context ctx) {
         return getBool(ctx, KEY_LOCKBAR_WAVE, DEF_LOCKBAR_WAVE != 0);
+    }
+
+    public static boolean lockbarLines(Context ctx) {
+        return getBool(ctx, KEY_LOCKBAR_LINES, DEF_LOCKBAR_LINES != 0);
+    }
+
+    public static boolean lockbarShowOnAod(Context ctx) {
+        return getBool(ctx, KEY_LOCKBAR_AOD, DEF_LOCKBAR_AOD != 0);
+    }
+
+    public static boolean lockbarLinesNothingos(Context ctx) {
+        return getBool(ctx, KEY_LOCKBAR_LINES_NOTHINGOS, DEF_LOCKBAR_LINES_NOTHINGOS != 0);
     }
 
     public static int gapDp(Context ctx) {
@@ -243,6 +261,9 @@ public final class NbarSettings {
         ok &= putInt(ctx, KEY_LIVE_ACTIONS, DEF_LIVE_ACTIONS);
         ok &= putInt(ctx, KEY_LOCKBAR_CLOCK, DEF_LOCKBAR_CLOCK);
         ok &= putInt(ctx, KEY_LOCKBAR_WAVE, DEF_LOCKBAR_WAVE);
+        ok &= putInt(ctx, KEY_LOCKBAR_LINES, DEF_LOCKBAR_LINES);
+        ok &= putInt(ctx, KEY_LOCKBAR_AOD, DEF_LOCKBAR_AOD);
+        ok &= putInt(ctx, KEY_LOCKBAR_LINES_NOTHINGOS, DEF_LOCKBAR_LINES_NOTHINGOS);
         ok &= putInt(ctx, KEY_GAP_DP, DEF_GAP_DP);
         ok &= putInt(ctx, KEY_CUTOUT_MARGIN_DP, DEF_CUTOUT_MARGIN_DP);
         ok &= putInt(ctx, KEY_IDLE_ENABLED, DEF_IDLE_ENABLED);
