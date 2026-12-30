@@ -123,11 +123,11 @@ public final class SettingsActivity extends Activity {
         addChoiceRow(material, "Tone", "Auto follows the theme; Light or Dark forces the card tone",
                 "nbtone", new String[]{"Auto", "Light", "Dark"}, new int[]{0, 1, 2},
                 NbarSettings.waStyleDefault("nbtone"), null);
-        addSliderRow(material, "Color opacity", "Opacity of the liquid color layer",
+        addSliderRow(material, "Blur opacity", "Opacity of the live backdrop blur (lower = more see-through)",
                 "nbopac", NbarSettings.waStyleDefault("nbopac"), 0, 100, 1, FMT_PERCENT);
-        addSliderRow(material, "Milk opacity", "How milky / frosted the background is",
+        addSliderRow(material, "Frost", "Cloudiness of the glass tint (0 = clear live blur, 100 = heavily frosted)",
                 "nbmilk", NbarSettings.waStyleDefault("nbmilk"), 0, 100, 1, FMT_PERCENT);
-        addSliderRow(material, "Background blur", "Blur radius applied behind the pill (0 = off)",
+        addSliderRow(material, "Blur intensity", "Blur radius applied behind the pill (0 = off)",
                 "nbblur", NbarSettings.waStyleDefault("nbblur"), 0, 40, 1, FMT_DP_OFF);
         addSliderRow(material, "Roundness", "Corner roundness of the pill and cards",
                 "nbround", NbarSettings.waStyleDefault("nbround"), 15, 100, 1, FMT_PERCENT);

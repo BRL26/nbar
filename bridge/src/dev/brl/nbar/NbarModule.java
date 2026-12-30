@@ -20,7 +20,6 @@ import android.graphics.LinearGradient;
 import android.graphics.Shader;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Typeface;
@@ -28,7 +27,6 @@ import android.graphics.Rect;
 import android.graphics.Region;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
 import android.hardware.display.DisplayManager;
 import android.media.MediaMetadata;
@@ -47,7 +45,6 @@ import android.text.format.DateUtils;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 import android.view.Display;
-import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -111,20 +108,13 @@ public final class NbarModule extends XposedModule {
     private static volatile String lastSuppressedLog = "";
     private static volatile boolean fluidbarExperimentActive;
     private static volatile boolean lockbarExperimentActive;
-    private static volatile Context debugStateContext;
-    private static volatile boolean debugStateWatcherRunning;
-    private static volatile View debugStateBarStatus;
-    private static volatile View debugStateBarHost;
-    private static volatile int debugStateColor;
-    private static volatile String debugStateLabel = "";
-    private static volatile long debugStateLastAttachAttempt;
+    private static volatile boolean lockbarStateWatcherRunning;
+
     private static volatile boolean lockbarLinesFlag;
     private static volatile boolean lockbarShowOnAodFlag = true;
     private static volatile boolean lockbarLinesNothingosFlag;
     private static volatile boolean lockbarLinesFlagReady;
     private static volatile boolean lockbarLinesErrorLogged;
-    private static volatile TextView floatingStyleButton;
-    private static volatile boolean floatingStyleButtonTried;
     private static volatile boolean lineGlassSuppressed;
     private static volatile boolean lineAnimActive;
     private static volatile float lineAnimFrom;
@@ -272,7 +262,7 @@ public final class NbarModule extends XposedModule {
                 }
                 Context appCtx = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
                 ensureNbarCore(appCtx);
-                startDebugStateWatcher(appCtx);
+                startLockbarStateWatcher();
             } catch (Throwable t) {
                 note("core early start failed: " + Log.getStackTraceString(t));
             }
@@ -323,7 +313,7 @@ public final class NbarModule extends XposedModule {
                 }
                 Context appCtx = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
                 ensureNbarCore(appCtx);
-                startDebugStateWatcher(appCtx);
+                startLockbarStateWatcher();
 
                 boolean nowbar = NbarSettings.nowBarEnabled(appCtx);
                 boolean lockbar = NbarSettings.lockbarEnabled(appCtx);
@@ -560,6 +550,7 @@ public final class NbarModule extends XposedModule {
     private static volatile Field fluidbarCxOField;
     private static volatile Field fluidbarCxCField;
     private static volatile Field fluidbarCxFField;
+    private static volatile Field fluidbarCxIField;
     private static final Object FLUIDBAR_PROGRESS_LOCK = new Object();
     private static volatile Class<?> fluidbarExClass;
     private static volatile Field fluidbarExFField;
@@ -612,6 +603,11 @@ public final class NbarModule extends XposedModule {
     private static final float NBAR_IDLE_MIN_WIDTH_RATIO = 0.82f;
     private static final AtomicBoolean LOCKBAR_RENDER_HOOKS_INSTALLED = new AtomicBoolean(false);
     private static final AtomicBoolean GX_RENDER_HOOKS_INSTALLED = new AtomicBoolean(false);
+    private static final AtomicBoolean BLUR_HOOKS_INSTALLED = new AtomicBoolean(false);
+    private static volatile Field fluidUwXField;
+    private static volatile int uwFallbackResets;
+    private static volatile float liveGlassFrost = 0.85f;
+    private static final Path liveGlassScratchPath = new Path();
     private static final ThreadLocal<Integer> COLLAPSED_PILL_DEPTH = new ThreadLocal<Integer>() {
         @Override
         protected Integer initialValue() {
@@ -623,6 +619,10 @@ public final class NbarModule extends XposedModule {
     private static volatile Method lockbarV0Method;
     private static volatile long lockbarAodTickLast;
     private static volatile long lockbarAodLogLast;
+    private static volatile boolean lockbarAodCollapseActive;
+    private static volatile long lockbarAodCollapseStartMs;
+    private static volatile Method lockbarCloseMediaCardMethod;
+    private static volatile Method lockbarCloseListMethod;
     private static volatile Method fluidbarUwKMethod;
     private static volatile Field fluidbarGxSField;
     private static volatile Method fluidbarJkCMethod;
@@ -762,9 +762,6 @@ public final class NbarModule extends XposedModule {
                 return;
             }
             fluidbarStatusBarRoot = statusBarRoot;
-            if (statusBarRoot instanceof ViewGroup) {
-                attachDebugStateStrip((ViewGroup) statusBarRoot, false);
-            }
             fluidbarNativeIconsView = nativeIcons;
             note("fluidbar notification icon area host: " + describeView(host) + " loc=" + hostLocation(host)
                     + " size=" + host.getWidth() + "x" + host.getHeight()
@@ -3386,6 +3383,8 @@ public final class NbarModule extends XposedModule {
         waN.invoke(waObj, NbarSettings.nowBarLyrics(ctx) ? 1 : 0, "nblyr");
         // Lockbar look follows the Now Bar look setting (Now Bar is the source).
         waN.invoke(waObj, nblook, "lblook");
+        liveGlassFrost = Math.max(0f, Math.min(1f,
+                NbarSettings.getWaStyle(ctx, "nbmilk", NbarSettings.waStyleDefault("nbmilk")) / 100f));
         refreshUwStyle(waObj, ctx);
         fluidbarLastWaObject = waObj;
         fluidbarAppliedStyleHash = nbarStyleHash(ctx);
@@ -5893,10 +5892,12 @@ public final class NbarModule extends XposedModule {
                         Object result = chain.proceed();
                         try {
                             boolean hidden = Boolean.TRUE.equals(result);
-                            // During AOD/doze the host stays visible while non-interactive
-                            // only when "Show on AOD" is enabled.
+                            // On AOD/doze keep the host visible only when "Show on AOD"
+                            // is enabled and the Lockbar actually has active content.
                             boolean interactive = isInteractiveScreen();
-                            if (!interactive) hidden = !isLockbarShowOnAod();
+                            if (!interactive) {
+                                hidden = !isLockbarShowOnAod() || !hasLockbarActiveContent(lockbarOjView);
+                            }
                             self.updateLockbarOverlayHidden(hidden);
                         } catch (Throwable t) {
                             self.note("lockbar overlay sync failed: " + self.unwrap(t));
@@ -6133,12 +6134,27 @@ public final class NbarModule extends XposedModule {
             boolean hidden = Boolean.TRUE.equals(idle.invoke(null, contentScope));
             boolean interactive = isInteractiveScreen();
             boolean aodAllowed = isLockbarShowOnAod();
+            Object oj = lockbarOjView;
+            boolean activeContent = hasLockbarActiveContent(oj);
             if (!interactive) {
-                // On AOD the host is shown only if "Show on AOD" is enabled.
-                hidden = !aodAllowed;
+                // On AOD show the host only with "Show on AOD" enabled and active content.
+                hidden = !aodAllowed || !activeContent;
             }
             updateLockbarOverlayHidden(hidden);
-            if (!interactive && aodAllowed) driveLockbarAod();
+            if (!interactive) {
+                if (!hidden) {
+                    triggerLockbarAodCollapse(oj, false);
+                    if (lockbarAodCollapseActive && !isLockbarExpandedAnimating(oj)) {
+                        lockbarAodCollapseActive = false;
+                        note("lockbar AOD collapse done (refresh)");
+                    }
+                    driveLockbarAod();
+                } else if (lockbarAodCollapseActive) {
+                    lockbarAodCollapseActive = false;
+                }
+            } else if (lockbarAodCollapseActive) {
+                lockbarAodCollapseActive = false;
+            }
         } catch (Throwable t) {
             note("lockbar overlay refresh failed: " + unwrap(t));
         }
@@ -6166,6 +6182,7 @@ public final class NbarModule extends XposedModule {
                 lockbarField(oj.getClass(), "s2").setDouble(oj, -1.0d);
             } catch (Throwable ignored) {
             }
+            triggerLockbarAodCollapse(oj, false);
             if (now - lockbarAodTickLast >= 500L) {
                 lockbarAodTickLast = now;
                 j1.invoke(oj, Boolean.TRUE);
@@ -6191,99 +6208,21 @@ public final class NbarModule extends XposedModule {
         }
     }
 
-    private void startDebugStateWatcher(Context ctx) {
-        if (ctx == null) return;
-        debugStateContext = ctx;
-        if (debugStateWatcherRunning) return;
-        debugStateWatcherRunning = true;
+    private void startLockbarStateWatcher() {
+        if (lockbarStateWatcherRunning) return;
+        lockbarStateWatcherRunning = true;
         Handler h = new Handler(Looper.getMainLooper());
         h.postDelayed(new Runnable() {
             @Override
             public void run() {
                 try {
-                    updateDebugStateStrips();
+                    refreshLockbarLinesFlag();
+                    refreshLockbarOverlayVisibility();
                 } catch (Throwable ignored) {
                 }
                 h.postDelayed(this, 250L);
             }
         }, 200L);
-    }
-
-    private void attachDebugStateStrip(ViewGroup parent, boolean hostStrip) {
-        if (parent == null) return;
-        try {
-            View existing = hostStrip ? debugStateBarHost : debugStateBarStatus;
-            if (existing != null && existing.getParent() == parent) return;
-            int height = Math.max(1, Math.round(14f * parent.getResources().getDisplayMetrics().density));
-            View strip = new View(parent.getContext());
-            strip.setBackgroundColor(debugStateColor != 0 ? debugStateColor : 0xFF00E676);
-            strip.setClickable(false);
-            strip.setFocusable(false);
-            strip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, height);
-            lp.gravity = android.view.Gravity.TOP;
-            parent.addView(strip, lp);
-            parent.bringChildToFront(strip);
-            if (hostStrip) {
-                debugStateBarHost = strip;
-            } else {
-                debugStateBarStatus = strip;
-            }
-            note("debug state strip attached: " + parent.getClass().getSimpleName()
-                    + " h=" + height);
-        } catch (Throwable t) {
-            note("debug state strip attach failed: " + unwrap(t));
-        }
-    }
-
-    private void updateDebugStateStrips() {
-        Context ctx = debugStateContext;
-        if (ctx == null) return;
-        refreshLockbarLinesFlag();
-        ensureFloatingStyleButton(ctx);
-        if (debugStateBarStatus == null || debugStateBarStatus.getParent() == null) {
-            long now = SystemClock.uptimeMillis();
-            if (now - debugStateLastAttachAttempt >= 1000L) {
-                debugStateLastAttachAttempt = now;
-                View root = findStatusBarWindowRoot(ctx);
-                if (root instanceof ViewGroup) {
-                    attachDebugStateStrip((ViewGroup) root, false);
-                }
-            }
-        }
-        if (debugStateBarHost == null || debugStateBarHost.getParent() == null) {
-            View host = lockbarCurrentHost;
-            if (host instanceof ViewGroup) {
-                attachDebugStateStrip((ViewGroup) host, true);
-            }
-        }
-        refreshLockbarOverlayVisibility();
-        int color;
-        String label;
-        PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
-        if (pm != null && !pm.isInteractive()) {
-            color = 0xFF2979FF; // AOD / dozing
-            label = "AOD";
-        } else {
-            KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
-            if (km != null && km.isKeyguardLocked()) {
-                color = 0xFFFFD600; // locked
-                label = "LOCKED";
-            } else {
-                color = 0xFF00E676; // unlocked
-                label = "UNLOCKED";
-            }
-        }
-        if (color != debugStateColor || !label.equals(debugStateLabel)) {
-            debugStateColor = color;
-            debugStateLabel = label;
-            if (debugStateBarStatus != null) debugStateBarStatus.setBackgroundColor(color);
-            if (debugStateBarHost != null) debugStateBarHost.setBackgroundColor(color);
-            note("debug screen state -> " + label + " color=#" + Integer.toHexString(color));
-            if (lockbarOjView != null) lockbarOjView.invalidate();
-            if (lockbarCurrentHost != null) lockbarCurrentHost.invalidate();
-        }
     }
 
     private static boolean isInteractiveScreen() {
@@ -6320,7 +6259,6 @@ public final class NbarModule extends XposedModule {
     private View createLockbarComposeHost(Context context) {
         final LockbarComposeHost host = new LockbarComposeHost(context);
         lockbarCurrentHost = host;
-        attachDebugStateStrip(host, true);
         if (lockbarOverlayHidden) host.setVisibility(View.INVISIBLE);
         note("lockbar compose AndroidView host created: ctx=" + context
                 + " hidden=" + lockbarOverlayHidden);
@@ -7336,10 +7274,71 @@ public final class NbarModule extends XposedModule {
         }
     }
 
+    private void installBlurHooks(ClassLoader cl) {
+        if (!BLUR_HOOKS_INSTALLED.compareAndSet(false, true)) return;
+        note("blur hooks: installing");
+        try {
+            Class<?> gzCls = Class.forName("gz", false, cl);
+            Method gzA = findMethodOrNull(gzCls, "a");
+            if (gzA != null) {
+                hook(gzA).intercept(chain -> Boolean.FALSE);
+                note("blur hooks: gz.a forced false in " + gzCls.getName());
+            } else {
+                note("blur hooks: gz.a not found");
+            }
+        } catch (Throwable t) {
+            note("blur hooks gz failed: " + t);
+        }
+        try {
+            Class<?> gxCls = Class.forName("gx", false, cl);
+            Method r1 = findMethodOrNull(gxCls, "r1");
+            if (r1 != null) {
+                hook(r1).intercept(chain -> Boolean.FALSE);
+                note("blur hooks: gx.r1 forced false");
+            }
+            Method p1 = findMethodOrNull(gxCls, "p1");
+            if (p1 != null) {
+                hook(p1).intercept(chain -> Boolean.FALSE);
+                note("blur hooks: gx.p1 forced false");
+            }
+        } catch (Throwable t) {
+            note("blur hooks gx failed: " + t);
+        }
+        try {
+            Class<?> uwCls = Class.forName("uw", false, cl);
+            Field xf = findFieldOrNull(uwCls, "X");
+            if (xf != null) {
+                fluidUwXField = xf;
+                note("blur hooks: uw.X captured");
+            } else {
+                note("blur hooks: uw.X not found");
+            }
+            Method uwh = findMethodOrNull(uwCls, "h", Canvas.class, Path.class, RectF.class,
+                    float.class, int.class, int.class, float.class, float.class, float.class,
+                    float.class, long.class);
+            if (uwh != null) {
+                hook(uwh).intercept(chain -> handleUwH(chain));
+            }
+            // Now Bar's normal (non-attached) pill draws its material through
+            // uw.e -> f -> g (cached RenderNode). Without hooking this too,
+            // OneFluid keeps painting its milky gradient over the live blur.
+            Method uwe = findMethodOrNull(uwCls, "e", Canvas.class, RectF.class,
+                    float.class, int.class, int.class, float.class, float.class,
+                    float.class, float.class);
+            if (uwe != null) {
+                hook(uwe).intercept(chain -> handleUwE(chain));
+            }
+            note("blur hooks: uw.h=" + (uwh != null) + " uw.e=" + (uwe != null));
+        } catch (Throwable t) {
+            note("blur hooks uw failed: " + t);
+        }
+    }
+
     private void installOjRenderHooks(Class<?> ojClass) {
         if (!LOCKBAR_RENDER_HOOKS_INSTALLED.compareAndSet(false, true)) return;
         try {
             ClassLoader cl = ojClass.getClassLoader();
+            installBlurHooks(cl);
             Method onDraw = findMethodOrNull(ojClass, "onDraw", Canvas.class);
             if (onDraw != null) {
                 hook(onDraw).intercept(chain -> handleOjOnDraw(chain));
@@ -7363,6 +7362,8 @@ public final class NbarModule extends XposedModule {
             lockbarI1Method = i1;
             lockbarJ1Method = findMethodOrNull(ojClass, "j1", boolean.class);
             lockbarV0Method = findMethodOrNull(ojClass, "V0", siClass);
+            lockbarCloseMediaCardMethod = findMethodOrNull(ojClass, "u");
+            lockbarCloseListMethod = findMethodOrNull(ojClass, "v");
             if (i1 != null) {
                 hook(i1).intercept(chain -> handleOjI1(chain));
             }
@@ -7413,16 +7414,6 @@ public final class NbarModule extends XposedModule {
                     });
                 }
             }
-            try {
-                Class<?> uwCls = Class.forName("uw", false, cl);
-                Method uwh = findMethodOrNull(uwCls, "h", Canvas.class, Path.class, RectF.class,
-                        float.class, int.class, int.class, float.class, float.class, float.class,
-                        float.class, long.class);
-                if (uwh != null) {
-                    hook(uwh).intercept(chain -> handleUwH(chain));
-                }
-            } catch (Throwable ignored) {
-            }
             Method p1 = findMethodOrNull(ojClass, "p1");
             if (p1 != null) {
                 hook(p1).intercept(chain -> {
@@ -7434,14 +7425,31 @@ public final class NbarModule extends XposedModule {
             if (yMethod != null) {
                 // OneFluid's screen-off AOD path parks the Lockbar (f4/h4, R3=false)
                 // and may start its own AOD clock window. Keep the pill active and
-                // steady across AOD instead, so no hide/appear animation plays.
-                hook(yMethod).intercept(chain -> null);
+                // steady across AOD instead, and close any expanded form with
+                // OneFluid's own spring animation before the base pill morphs.
+                hook(yMethod).intercept(chain -> {
+                    triggerLockbarAodCollapse(chain.getThisObject(), true);
+                    return null;
+                });
+            }
+            Method f0Method = findMethodOrNull(ojClass, "F0");
+            if (f0Method != null) {
+                hook(f0Method).intercept(chain -> {
+                    Object self = chain.getThisObject();
+                    if (self == lockbarOjView && lockbarAodCollapseActive) {
+                        return null;
+                    }
+                    return chain.proceed();
+                });
             }
             if (lockbarJ1Method != null) {
                 hook(lockbarJ1Method).intercept(chain -> {
                     Object self = chain.getThisObject();
                     Object[] a = chain.getArgs().toArray();
-                                        boolean interactiveArg = a.length > 0 && Boolean.TRUE.equals(a[0]);
+                    if (self == lockbarOjView && !isInteractiveScreen() && isLockbarShowOnAod()) {
+                        triggerLockbarAodCollapse(self, false);
+                    }
+                    boolean interactiveArg = a.length > 0 && Boolean.TRUE.equals(a[0]);
                     if (!interactiveArg && self == lockbarOjView && !isInteractiveScreen()
                             && isLockbarShowOnAod()) {
                         // OneFluid stops its tick and calls j1(false) once the screen is
@@ -7554,7 +7562,6 @@ public final class NbarModule extends XposedModule {
         boolean changed = lockbarLinesFlagReady;
         lockbarLinesFlag = v;
         lockbarLinesFlagReady = true;
-        updateFloatingStyleButtonLabel();
         if (lockbarOjView != null) lockbarOjView.invalidate();
         if (lockbarCurrentHost != null) lockbarCurrentHost.invalidate();
         if (changed) Log.i(TAG, "lockbar lines setting -> " + v);
@@ -7570,12 +7577,10 @@ public final class NbarModule extends XposedModule {
             boolean first = !lockbarLinesFlagReady;
             if (!first && v == lockbarLinesFlag && aod == lockbarShowOnAodFlag
                     && nothing == lockbarLinesNothingosFlag) return;
-            boolean styleChanged = first || v != lockbarLinesFlag;
             lockbarLinesFlag = v;
             lockbarShowOnAodFlag = aod;
             lockbarLinesNothingosFlag = nothing;
             lockbarLinesFlagReady = true;
-            if (styleChanged) updateFloatingStyleButtonLabel();
             if (!first) {
                 if (lockbarOjView != null) lockbarOjView.invalidate();
                 if (lockbarCurrentHost != null) lockbarCurrentHost.invalidate();
@@ -7588,67 +7593,6 @@ public final class NbarModule extends XposedModule {
                 Log.i(TAG, "lockbar lines refresh failed: " + t);
             }
         }
-    }
-
-    private static void ensureFloatingStyleButton(Context ctx) {
-        if (ctx == null || floatingStyleButton != null || floatingStyleButtonTried) return;
-        floatingStyleButtonTried = true;
-        try {
-            WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
-            if (wm == null) {
-                Log.i(TAG, "floating style button: no WindowManager");
-                return;
-            }
-            float density = ctx.getResources().getDisplayMetrics().density;
-            if (density <= 0f) density = 2.625f;
-            TextView btn = new TextView(ctx);
-            btn.setTextSize(12f);
-            btn.setTypeface(Typeface.DEFAULT_BOLD);
-            btn.setTextColor(Color.WHITE);
-            btn.setGravity(Gravity.CENTER);
-            int padH = Math.round(16f * density);
-            int padV = Math.round(10f * density);
-            btn.setPadding(padH, padV, padH, padV);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setShape(GradientDrawable.RECTANGLE);
-            bg.setCornerRadius(Math.round(22f * density));
-            bg.setColor(0xDD000000);
-            bg.setStroke(Math.max(1, Math.round(1.5f * density)), Color.WHITE);
-            btn.setBackground(bg);
-            btn.setElevation(8f * density);
-            btn.setClickable(true);
-            btn.setFocusable(false);
-            btn.setOnClickListener(v -> {
-                boolean next = !NbarSettings.lockbarLines(ctx);
-                if (!NbarSettings.putInt(ctx, NbarSettings.KEY_LOCKBAR_LINES, next ? 1 : 0)) {
-                    Log.i(TAG, "floating style button: failed to write setting");
-                }
-                applyLockbarLinesFlag(next, true);
-                Log.i(TAG, "floating style button -> lines=" + next);
-            });
-            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                            | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.TRANSLUCENT);
-            lp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-            lp.x = Math.round(12f * density);
-            wm.addView(btn, lp);
-            floatingStyleButton = btn;
-            updateFloatingStyleButtonLabel();
-            Log.i(TAG, "floating style button added");
-        } catch (Throwable t) {
-            Log.i(TAG, "floating style button failed: " + t);
-        }
-    }
-
-    private static void updateFloatingStyleButtonLabel() {
-        TextView btn = floatingStyleButton;
-        if (btn == null) return;
-        btn.setText(lockbarLinesFlag ? "LINES" : "GLASS");
     }
 
     private static boolean isLockbarExpanded(Object oj) {
@@ -7668,14 +7612,124 @@ public final class NbarModule extends XposedModule {
         return false;
     }
 
+    private static boolean hasLockbarActiveContent(Object oj) {
+        if (oj == null) return false;
+        try {
+            if (lockbarGet(oj, "Q") != null) return true;
+        } catch (Throwable ignored) {
+        }
+        return isLockbarExpanded(oj);
+    }
+
+    /**
+     * True while any Lockbar expanded form is open or still running its
+     * OneFluid close spring (F2 card A2, fullscreen f3/d3, E list s[]).
+     */
+    private static boolean isLockbarExpandedAnimating(Object oj) {
+        if (isLockbarExpanded(oj)) return true;
+        if (oj == null) return false;
+        try {
+            Object a2 = lockbarGet(oj, "A2");
+            if (a2 != null) {
+                float b = lockbarGetFloat(a2, "b");
+                float c = lockbarGetFloat(a2, "c");
+                if (b >= 0.002f || Math.abs(c) >= 0.02f) return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Object d3 = lockbarGet(oj, "d3");
+            if (d3 != null && lockbarGetFloat(d3, "b") > 0.0005f) return true;
+        } catch (Throwable ignored) {
+        }
+        try {
+            Object sObj = lockbarGet(oj, "s");
+            Object pObj = lockbarGet(oj, "p");
+            int p = pObj instanceof Number ? ((Number) pObj).intValue() : 0;
+            if (sObj instanceof Object[] && p > 0) {
+                Object[] arr = (Object[]) sObj;
+                int n = Math.min(p, arr.length);
+                for (int i = 0; i < n; i++) {
+                    Object s = arr[i];
+                    if (s == null) continue;
+                    float b = lockbarGetFloat(s, "b");
+                    float c = lockbarGetFloat(s, "c");
+                    if (b > 0.02f || Math.abs(c) > 0.05f) return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    /**
+     * When the screen turns off with an expanded Lockbar form open, run
+     * OneFluid's own close animation (u() for the F2 card, v() for the E list,
+     * d3 decay for f3) instead of F0()'s instant spring reset.
+     */
+    private static void triggerLockbarAodCollapse(Object oj, boolean force) {
+        if (oj == null) return;
+        if (lockbarOjView != null && oj != lockbarOjView) return;
+        if (!isLockbarShowOnAod()) return;
+        if (!force && isInteractiveScreen()) return;
+        if (lockbarAodCollapseActive) return;
+        try {
+            boolean e = lockbarGetBool(oj, "E");
+            boolean f2 = lockbarGetBool(oj, "F2");
+            boolean f3 = lockbarGetBool(oj, "f3");
+            if (!e && !f2 && !f3) {
+                if (isLockbarExpandedAnimating(oj)) {
+                    lockbarAodCollapseActive = true;
+                    lockbarAodCollapseStartMs = SystemClock.uptimeMillis();
+                    Log.i(TAG, "lockbar AOD collapse watch (native anim active)");
+                }
+                return;
+            }
+            lockbarAodCollapseActive = true;
+            lockbarAodCollapseStartMs = SystemClock.uptimeMillis();
+            if (e) {
+                if (lockbarCloseListMethod != null) lockbarCloseListMethod.invoke(oj);
+                else Log.i(TAG, "lockbar AOD collapse: missing v() method");
+            }
+            if (f2) {
+                if (lockbarCloseMediaCardMethod != null) lockbarCloseMediaCardMethod.invoke(oj);
+                else Log.i(TAG, "lockbar AOD collapse: missing u() method");
+            }
+            if (f3) lockbarSetBool(oj, "f3", false);
+            if (oj instanceof View) ((View) oj).invalidate();
+            Log.i(TAG, "lockbar AOD collapse trigger: E=" + e + " F2=" + f2 + " f3=" + f3
+                    + " force=" + force + " ms=" + lockbarAodCollapseStartMs);
+        } catch (Throwable t) {
+            lockbarAodCollapseActive = false;
+            Log.i(TAG, "lockbar AOD collapse trigger failed: " + t);
+        }
+    }
+
     private static Object handleOjOnDraw(XposedInterface.Chain chain) throws Throwable {
         linePillCaptured = false;
         Object[] args = chain.getArgs().toArray();
         Canvas canvas = args.length > 0 && args[0] instanceof Canvas ? (Canvas) args[0] : null;
         Object self = chain.getThisObject();
+        boolean interactive = isInteractiveScreen();
+        boolean expanded = isLockbarExpandedAnimating(self);
+        if (lockbarAodCollapseActive && (interactive || !expanded)) {
+            lockbarAodCollapseActive = false;
+            Log.i(TAG, "lockbar AOD collapse done: ms="
+                    + (SystemClock.uptimeMillis() - lockbarAodCollapseStartMs));
+        }
         // Lines style applies ONLY to the collapsed lockbar pill and ONLY on AOD.
         // Expanded cards / player pages and the interactive lockscreen use glass.
-        if (isLockbarExpanded(self)) {
+        if (expanded) {
+            lineGlassSuppressed = false;
+            lineAnimActive = false;
+            lineVisualTarget = false;
+            lineVisualTargetReady = true;
+            lineTextCaptureActive = false;
+            lineTextCaptures.clear();
+            return chain.proceed();
+        }
+        if (!interactive && !hasLockbarActiveContent(self)) {
+            // Nothing active on AOD: keep the line overlay hidden and reset state.
             lineGlassSuppressed = false;
             lineAnimActive = false;
             lineVisualTarget = false;
@@ -7770,7 +7824,22 @@ public final class NbarModule extends XposedModule {
         return result;
     }
 
+    private static void resetUwFallback() {
+        Field xf = fluidUwXField;
+        if (xf != null && uwFallbackResets < 8) {
+            try {
+                if (xf.getBoolean(null)) {
+                    xf.setBoolean(null, false);
+                    uwFallbackResets++;
+                    Log.i(TAG, "blur: reset uw.X fake-material fallback (" + uwFallbackResets + ")");
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     private static Object handleUwH(XposedInterface.Chain chain) throws Throwable {
+        resetUwFallback();
         if (lineVisualTarget || lineAnimActive || lineGlassSuppressed) {
             try {
                 Object[] a = chain.getArgs().toArray();
@@ -7786,7 +7855,86 @@ public final class NbarModule extends XposedModule {
             }
         }
         if (lineGlassSuppressed) return null;
-        return chain.proceed();
+        // Live glass: OneFluid already drew the real BackgroundBlurDrawable
+        // before uw.h; replace its milky gradient material with our own
+        // lightweight tint + rim so the live backdrop blur stays visible.
+        try {
+            Object[] a = chain.getArgs().toArray();
+            if (a.length > 9 && a[0] instanceof Canvas && a[1] instanceof Path
+                    && a[2] instanceof RectF) {
+                float alpha = a[8] instanceof Number ? ((Number) a[8]).floatValue() : 1f;
+                float intensity = a[9] instanceof Number ? ((Number) a[9]).floatValue() : 1f;
+                drawNbarLiveGlass((Canvas) a[0], (Path) a[1], (RectF) a[2], alpha, intensity);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static Object handleUwE(XposedInterface.Chain chain) throws Throwable {
+        resetUwFallback();
+        try {
+            Object[] a = chain.getArgs().toArray();
+            if (a.length > 8 && a[0] instanceof Canvas && a[1] instanceof RectF) {
+                RectF r = (RectF) a[1];
+                if (r.width() > 1f && r.height() > 1f) {
+                    float radius = a[2] instanceof Number ? ((Number) a[2]).floatValue() : 0f;
+                    float alpha = a[7] instanceof Number ? ((Number) a[7]).floatValue() : 1f;
+                    float intensity = a[8] instanceof Number ? ((Number) a[8]).floatValue() : 1f;
+                    Path p = liveGlassScratchPath;
+                    p.reset();
+                    float rr = Math.min(Math.max(0f, radius),
+                            Math.min(r.width(), r.height()) / 2f);
+                    p.addRoundRect(r, rr, rr, Path.Direction.CW);
+                    drawNbarLiveGlass((Canvas) a[0], p, r, alpha, intensity);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static void drawNbarLiveGlass(Canvas canvas, Path path, RectF rect,
+                                         float alpha, float intensity) {
+        if (canvas == null || path == null || rect == null) return;
+        if (rect.width() < 1f || rect.height() < 1f) return;
+        float a = Math.max(0f, Math.min(1f, alpha));
+        if (a <= 0.004f) return;
+        float k = Math.max(0f, Math.min(1f, intensity));
+        float density = canvas.getDensity() > 0 ? canvas.getDensity() / 160f : 3f;
+        int save = canvas.save();
+        try {
+            canvas.clipPath(path);
+            Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fill.setStyle(Paint.Style.FILL);
+            // Subtle scrim + frost so content stays readable on any wallpaper
+            // while the live blurred backdrop remains clearly visible.
+            float frost = liveGlassFrost;
+            fill.setColor(Color.BLACK);
+            fill.setAlpha(Math.round(40f * frost * a * k));
+            canvas.drawRect(rect, fill);
+            fill.setColor(Color.WHITE);
+            fill.setAlpha(Math.round(30f * frost * a * k));
+            canvas.drawRect(rect, fill);
+        } finally {
+            canvas.restoreToCount(save);
+        }
+        Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        glow.setStyle(Paint.Style.STROKE);
+        glow.setStrokeJoin(Paint.Join.ROUND);
+        glow.setStrokeCap(Paint.Cap.ROUND);
+        glow.setStrokeWidth(Math.max(1f, 4.5f * density));
+        glow.setColor(Color.WHITE);
+        glow.setAlpha(Math.round(16f * a * k));
+        canvas.drawPath(path, glow);
+        Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        rim.setStyle(Paint.Style.STROKE);
+        rim.setStrokeJoin(Paint.Join.ROUND);
+        rim.setStrokeCap(Paint.Cap.ROUND);
+        rim.setStrokeWidth(Math.max(1f, 1.1f * density));
+        rim.setColor(Color.WHITE);
+        rim.setAlpha(Math.round(92f * a * k));
+        canvas.drawPath(path, rim);
     }
 
     private static void drawLockbarLines(Object oj, Canvas canvas, RectF rect, float visibility, float qRaw) {
@@ -8143,7 +8291,7 @@ public final class NbarModule extends XposedModule {
         if (ojView == null) return false;
         if (isInteractiveScreen()) return false;
         if (!isLockbarLinesEffective()) return false;
-        if (isLockbarExpanded(ojView)) return false;
+        if (isLockbarExpandedAnimating(ojView)) return false;
         RectF rect = linePillRect;
         if (rect == null || rect.width() <= 4f) {
             try {
@@ -8249,6 +8397,10 @@ public final class NbarModule extends XposedModule {
         // OneFluid p1() runs the AOD -> lock screen transition (morph/fade/pop).
         // Keep the visual state but skip all transition animation for a clean wake.
         try {
+            if (lockbarAodCollapseActive) {
+                lockbarAodCollapseActive = false;
+                Log.i(TAG, "lockbar AOD collapse cancelled by wake");
+            }
             lockbarSetBool(oj, "f4", false);
             lockbarSetBool(oj, "h4", false);
             lockbarSetBool(oj, "o4", false);
@@ -8270,6 +8422,9 @@ public final class NbarModule extends XposedModule {
         if (!GX_RENDER_HOOKS_INSTALLED.compareAndSet(false, true)) return;
         try {
             ClassLoader cl = gxClass.getClassLoader();
+            // Now Bar starts without the lockscreen/Lockbar being created, so
+            // install the shared blur/material hooks here as well (idempotent).
+            installBlurHooks(cl);
             Class<?> exClass = Class.forName("ex", false, cl);
             fluidbarExClass2 = exClass;
             fluidbarExAField = findFieldOrNull(exClass, "a");
@@ -8293,6 +8448,12 @@ public final class NbarModule extends XposedModule {
                     float.class, float.class, float.class, boolean.class);
             if (fluidbarGxL3Field == null) fluidbarGxL3Field = findFieldOrNull(gxClass, "l3");
             if (fluidbarGxZ0Field == null) fluidbarGxZ0Field = findFieldOrNull(gxClass, "Z0");
+            if (fluidbarGxO1Field == null) fluidbarGxO1Field = findFieldOrNull(gxClass, "o1");
+            try {
+                Class<?> cxCls = Class.forName("cx", false, cl);
+                fluidbarCxIField = findFieldOrNull(cxCls, "i");
+            } catch (Throwable ignored) {
+            }
             if (fluidbarGxHMethod == null) fluidbarGxHMethod = findMethodOrNull(gxClass, "h");
             try {
                 Class<?> uwCls = Class.forName("uw", false, cl);
@@ -8351,6 +8512,41 @@ public final class NbarModule extends XposedModule {
                     } catch (Throwable ignored) {
                     }
                     return res;
+                });
+            }
+            // OneFluid paints the expanded Now Bar's page-indicator dots/lines at the
+            // end of O(Canvas, long), gated by cx.i > 1. Clamp that count just for
+            // this draw so the indicator is skipped without affecting paging.
+            Method oM = findMethodOrNull(gxClass, "O", Canvas.class, long.class);
+            if (oM != null) {
+                hook(oM).intercept(chain -> {
+                    Object gxObj = chain.getThisObject();
+                    Object cxObj = null;
+                    int oldPages = 0;
+                    boolean clamped = false;
+                    try {
+                        if (fluidbarGxO1Field != null && fluidbarCxIField != null) {
+                            cxObj = fluidbarGxO1Field.get(gxObj);
+                            if (cxObj != null) {
+                                oldPages = fluidbarCxIField.getInt(cxObj);
+                                if (oldPages > 1) {
+                                    fluidbarCxIField.setInt(cxObj, 1);
+                                    clamped = true;
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        return chain.proceed();
+                    } finally {
+                        if (clamped) {
+                            try {
+                                fluidbarCxIField.setInt(cxObj, oldPages);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
                 });
             }
             Method pM = findMethodOrNull(gxClass, "P", Canvas.class, exClass, RectF.class, int.class,
